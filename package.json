@@ -1,0 +1,9 @@
+{
+  "name": "geopuzzle2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/src/server.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  }
+}

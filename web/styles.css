@@ -1,0 +1,3 @@
+:root { color-scheme: light; --paper: #f4f0e6; --ink: #1c2416; --accent: #2f6f4e; }
+body { margin: 0; font-family: Georgia, serif; background: var(--paper); color: var(--ink); }
+main { max-width: 40rem; margin: 0 auto; padding: 2rem 1.25rem; }
