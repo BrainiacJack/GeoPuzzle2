@@ -1,6 +1,523 @@
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const webRoot = path.join(root, 'web');
+
+const trails = new Map();
+const invites = new Map();
+const players = new Map();
+
+function productName() {
+  const fromEnv = process.env.PRODUCT_NAME;
+  if (typeof fromEnv === 'string' && fromEnv.trim()) return fromEnv.trim();
+  try {
+    const meta = JSON.parse(fs.readFileSync(path.join(root, '.dcc/greenfield.json'), 'utf8'));
+    if (typeof meta.projectName === 'string' && meta.projectName.trim()) return meta.projectName.trim();
+  } catch {
+    // The health check still needs a name when the metadata file is absent.
+  }
+  return 'GeoPuzzle2';
+}
+
+function httpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function sendJson(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(payload),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(payload);
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    const ok = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > 1_000_000) {
+        fail(httpError(413, 'That request is too large.'));
+        req.destroy();
+      } else {
+        chunks.push(chunk);
+      }
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw.trim()) {
+        ok({});
+        return;
+      }
+      try {
+        const body = JSON.parse(raw);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          fail(httpError(400, 'Send a JSON object.'));
+          return;
+        }
+        ok(body);
+      } catch {
+        fail(httpError(400, 'Send JSON.'));
+      }
+    });
+    req.on('error', () => fail(httpError(400, 'Send JSON.')));
+  });
+}
+
+function digitString(length) {
+  let out = '';
+  while (out.length < length) {
+    const bytes = randomBytes(length);
+    for (const byte of bytes) {
+      out += String(byte % 10);
+      if (out.length >= length) break;
+    }
+  }
+  return out;
+}
+
+function mintId(reserved) {
+  for (;;) {
+    const id = digitString(20);
+    if (reserved?.has(id)) continue;
+    if (trails.has(id) || invites.has(id) || players.has(id)) continue;
+    reserved?.add(id);
+    return id;
+  }
+}
+
+function normalizePhrase(phrase) {
+  if (typeof phrase !== 'string') return '';
+  return phrase.trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+function normalizeLetter(value) {
+  if (typeof value !== 'string') return '';
+  const text = value.trim().toUpperCase();
+  return /^[A-Z]$/.test(text) ? text : '';
+}
+
+function phraseLetters(phrase) {
+  const set = new Set();
+  for (const ch of phrase) {
+    if (ch >= 'A' && ch <= 'Z') set.add(ch);
+  }
+  return set;
+}
+
+function knownLetters(player) {
+  const seen = new Set();
+  const ordered = [];
+  for (const letter of [...player.collected, ...player.guessed]) {
+    if (seen.has(letter)) continue;
+    seen.add(letter);
+    ordered.push(letter);
+  }
+  return { seen, ordered };
+}
+
+function covered(phrase, known) {
+  const need = phraseLetters(phrase);
+  if (!need.size) return false;
+  for (const ch of need) {
+    if (!known.has(ch)) return false;
+  }
+  return true;
+}
+
+// Mean Earth radius in meters. Distance is compared with <= radiusM.
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const earth = 6371000;
+  const toRad = (degrees) => (degrees * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * earth * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function parseTrail(body) {
+  const phrase = normalizePhrase(body.phrase);
+  if (![...phrase].some((ch) => ch >= 'A' && ch <= 'Z')) {
+    return { error: 'The secret needs at least one letter.' };
+  }
+  if (phrase.length > 80) return { error: 'Keep the secret to 80 characters.' };
+
+  const { letterQuota, missLimit } = body;
+  if (typeof letterQuota !== 'number' || !Number.isInteger(letterQuota) || letterQuota < 1 || letterQuota > 100) {
+    return { error: 'Letter quota must be a whole number from 1 to 100.' };
+  }
+  if (typeof missLimit !== 'number' || !Number.isInteger(missLimit) || missLimit < 1 || missLimit > 26) {
+    return { error: 'Miss limit must be a whole number from 1 to 26.' };
+  }
+  if (!Array.isArray(body.pins) || body.pins.length > 100) {
+    return { error: 'Add the pins as a list.' };
+  }
+
+  const reserved = new Set();
+  const pins = [];
+  for (const pin of body.pins) {
+    if (!pin || typeof pin !== 'object' || Array.isArray(pin)) {
+      return { error: 'Each pin needs a letter and a place.' };
+    }
+    const letter = normalizeLetter(pin.letter);
+    if (!letter) return { error: 'Each pin needs one letter.' };
+    const lat = pin.lat;
+    const lng = pin.lng;
+    const radiusM = pin.radiusM;
+    if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
+      return { error: 'Latitude must be between -90 and 90.' };
+    }
+    if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      return { error: 'Longitude must be between -180 and 180.' };
+    }
+    if (typeof radiusM !== 'number' || !Number.isFinite(radiusM) || radiusM < 0 || radiusM > 100000) {
+      return { error: 'Radius must be a distance in meters.' };
+    }
+    pins.push({ id: mintId(reserved), letter, lat, lng, radiusM });
+  }
+
+  if (!Array.isArray(body.weekdays)) {
+    return { error: 'Name the weekdays the daily letter is open.' };
+  }
+  const weekdays = [];
+  for (const day of body.weekdays) {
+    if (typeof day !== 'number' || !Number.isInteger(day) || day < 0 || day > 6) {
+      return { error: 'Weekdays are numbers from 0 (Sunday) to 6 (Saturday).' };
+    }
+    if (!weekdays.includes(day)) weekdays.push(day);
+  }
+
+  if (!Array.isArray(body.dailyQueue) || body.dailyQueue.length > 100) {
+    return { error: 'Daily letters need to be a list.' };
+  }
+  const dailyQueue = [];
+  for (const item of body.dailyQueue) {
+    const letter = normalizeLetter(item);
+    if (!letter) return { error: 'Each daily letter must be one letter.' };
+    dailyQueue.push(letter);
+  }
+
+  return { phrase, letterQuota, missLimit, pins, weekdays, dailyQueue };
+}
+
+function snapshot(trail, player) {
+  // Each pin claim and each daily letter counts as one pickup, even when the letter repeats.
+  const unlocked = player.pickups >= trail.letterQuota;
+  const known = knownLetters(player);
+  const solved = unlocked && covered(trail.phrase, known.seen);
+  const failed = unlocked && !solved && player.misses >= trail.missLimit;
+  const body = {
+    unlocked,
+    solved,
+    misses: player.misses,
+    missLimit: trail.missLimit,
+    pickups: player.pickups,
+    letterQuota: trail.letterQuota,
+    still: Math.max(0, trail.letterQuota - player.pickups),
+    status: solved ? 'Solved' : failed ? 'Out of misses' : unlocked ? 'Open' : 'Locked',
+    held: known.ordered,
+    pins: trail.pins.map((pin) => {
+      const claimed = player.claimedPinIds.has(pin.id);
+      const row = {
+        id: pin.id,
+        lat: pin.lat,
+        lng: pin.lng,
+        radiusM: pin.radiusM,
+        claimed,
+      };
+      if (claimed) row.letter = pin.letter;
+      return row;
+    }),
+  };
+  if (unlocked) {
+    body.wrong = [...player.wrong];
+    body.slots = [...trail.phrase].map((ch) => {
+      if (ch >= 'A' && ch <= 'Z') {
+        const revealed = known.seen.has(ch);
+        return { kind: 'letter', revealed, ch: revealed ? ch : '' };
+      }
+      return { kind: 'gap', revealed: true, ch };
+    });
+  }
+  return body;
+}
+
+function requirePlayer(req, res) {
+  const header = req.headers['x-player-token'];
+  const token = typeof header === 'string' ? header : '';
+  const player = token ? players.get(token) : undefined;
+  const trail = player ? trails.get(player.trailId) : undefined;
+  if (!player || !trail) {
+    sendJson(res, 401, { error: 'Join with an invite first.' });
+    return null;
+  }
+  return { player, trail };
+}
+
+async function createTrail(req, res) {
+  const body = await readJson(req);
+  const parsed = parseTrail(body);
+  if (parsed.error) return sendJson(res, 400, { error: parsed.error });
+  const trailId = mintId();
+  const inviteToken = mintId();
+  trails.set(trailId, {
+    id: trailId,
+    phrase: parsed.phrase,
+    letterQuota: parsed.letterQuota,
+    missLimit: parsed.missLimit,
+    pins: parsed.pins,
+    weekdays: parsed.weekdays,
+    dailyQueue: parsed.dailyQueue,
+  });
+  invites.set(inviteToken, trailId);
+  sendJson(res, 201, { trailId, inviteToken });
+}
+
+async function joinTrail(req, res) {
+  const body = await readJson(req);
+  const inviteToken = typeof body.inviteToken === 'string' ? body.inviteToken.trim() : '';
+  const nickname = typeof body.nickname === 'string' ? body.nickname.trim() : '';
+  const trailId = invites.get(inviteToken);
+  if (!trailId || !trails.has(trailId)) {
+    return sendJson(res, 404, { error: 'That invite does not match a trail.' });
+  }
+  if (!nickname || nickname.length > 40) {
+    return sendJson(res, 400, { error: 'Use a nickname of 40 characters or fewer.' });
+  }
+  const playerToken = mintId();
+  players.set(playerToken, {
+    token: playerToken,
+    trailId,
+    nickname,
+    claimedPinIds: new Set(),
+    collected: [],
+    guessed: [],
+    wrong: [],
+    misses: 0,
+    pickups: 0,
+    dailyDays: [],
+    dailyIndex: 0,
+  });
+  sendJson(res, 201, { playerToken });
+}
+
+function getBoard(req, res) {
+  const session = requirePlayer(req, res);
+  if (!session) return;
+  sendJson(res, 200, snapshot(session.trail, session.player));
+}
+
+async function claimPin(req, res) {
+  const body = await readJson(req);
+  const session = requirePlayer(req, res);
+  if (!session) return;
+  const { player, trail } = session;
+  const lat = body.lat;
+  const lng = body.lng;
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return sendJson(res, 400, { error: 'Send a latitude and a longitude.' });
+  }
+
+  let best = null;
+  let bestDistance = Infinity;
+  for (const pin of trail.pins) {
+    if (player.claimedPinIds.has(pin.id)) continue;
+    const distance = haversineMeters(lat, lng, pin.lat, pin.lng);
+    if (distance <= pin.radiusM && distance < bestDistance) {
+      best = pin;
+      bestDistance = distance;
+    }
+  }
+  if (!best) {
+    return sendJson(res, 422, { claimed: false, reason: 'No open pin is within reach.' });
+  }
+  player.claimedPinIds.add(best.id);
+  player.collected.push(best.letter);
+  player.pickups += 1;
+  sendJson(res, 200, { claimed: true, letter: best.letter });
+}
+
+async function claimDaily(req, res) {
+  const body = await readJson(req);
+  const session = requirePlayer(req, res);
+  if (!session) return;
+  const { player, trail } = session;
+  const weekday = body.weekday;
+  if (typeof weekday !== 'number' || !Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
+    return sendJson(res, 422, { granted: false, reason: 'That day is not open for a letter.' });
+  }
+  if (!trail.weekdays.includes(weekday)) {
+    return sendJson(res, 422, { granted: false, reason: 'That day is not open for a letter.' });
+  }
+  // Each player keeps their own queue. The same weekday pays out once.
+  if (player.dailyDays.includes(weekday)) {
+    return sendJson(res, 422, { granted: false, reason: 'You already took a letter on that day.' });
+  }
+  if (player.dailyIndex >= trail.dailyQueue.length) {
+    return sendJson(res, 422, { granted: false, reason: 'The daily queue is empty.' });
+  }
+  const letter = trail.dailyQueue[player.dailyIndex];
+  player.dailyIndex += 1;
+  player.dailyDays.push(weekday);
+  player.collected.push(letter);
+  player.pickups += 1;
+  sendJson(res, 200, { letter });
+}
+
+async function guessLetter(req, res) {
+  const session = requirePlayer(req, res);
+  if (!session) return;
+  const body = await readJson(req);
+  const { player, trail } = session;
+  if (player.pickups < trail.letterQuota) {
+    return sendJson(res, 409, { error: 'Pick up more letters before the puzzle opens.' });
+  }
+  const letter = normalizeLetter(typeof body.letter === 'string' ? body.letter : '');
+  if (!letter) return sendJson(res, 400, { error: 'Send one letter.' });
+
+  const known = knownLetters(player);
+  const alreadySolved = player.pickups >= trail.letterQuota && covered(trail.phrase, known.seen);
+  if (alreadySolved) {
+    return sendJson(res, 200, {
+      letter,
+      correct: known.seen.has(letter),
+      already: true,
+      solved: true,
+      misses: player.misses,
+    });
+  }
+  if (player.misses >= trail.missLimit) {
+    return sendJson(res, 422, { solved: false, misses: player.misses, failed: true });
+  }
+  if (known.seen.has(letter) || player.wrong.includes(letter)) {
+    return sendJson(res, 200, {
+      letter,
+      correct: known.seen.has(letter),
+      already: true,
+      solved: alreadySolved,
+      misses: player.misses,
+    });
+  }
+  const inPhrase = phraseLetters(trail.phrase).has(letter);
+  if (inPhrase) player.guessed.push(letter);
+  else {
+    player.wrong.push(letter);
+    player.misses += 1;
+  }
+  const solved = covered(trail.phrase, knownLetters(player).seen);
+  sendJson(res, 200, { letter, correct: inPhrase, already: false, solved, misses: player.misses });
+}
+
+function serveHome(res) {
+  const name = productName();
+  let html = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8');
+  if (!html.includes(name)) html = html.replaceAll('GeoPuzzle2', name);
+  const body = Buffer.from(html);
+  res.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'content-length': body.length,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(body);
+}
+
+function serveFile(res, fileName, type) {
+  const body = fs.readFileSync(path.join(webRoot, fileName));
+  res.writeHead(200, {
+    'content-type': type,
+    'content-length': body.length,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(body);
+}
+
+const methods = {
+  '/api/health': 'GET',
+  '/api/admin/trails': 'POST',
+  '/api/play/join': 'POST',
+  '/api/play/board': 'GET',
+  '/api/play/claim': 'POST',
+  '/api/play/daily': 'POST',
+  '/api/play/guess': 'POST',
+};
+
+async function handle(req, res) {
+  const url = new URL(req.url || '/', 'http://127.0.0.1');
+  const pathname = url.pathname;
+
+  if (req.method === 'GET' && pathname === '/api/health') {
+    return sendJson(res, 200, { ok: true, name: productName() });
+  }
+  if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) return serveHome(res);
+  if (req.method === 'GET' && pathname === '/styles.css') {
+    return serveFile(res, 'styles.css', 'text/css; charset=utf-8');
+  }
+  if (req.method === 'GET' && pathname === '/app.js') {
+    return serveFile(res, 'app.js', 'text/javascript; charset=utf-8');
+  }
+  if (req.method === 'GET' && pathname === '/favicon.ico') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  if (pathname === '/api/admin/trails' && req.method === 'POST') return createTrail(req, res);
+  if (pathname === '/api/play/join' && req.method === 'POST') return joinTrail(req, res);
+  if (pathname === '/api/play/board' && req.method === 'GET') return getBoard(req, res);
+  if (pathname === '/api/play/claim' && req.method === 'POST') return claimPin(req, res);
+  if (pathname === '/api/play/daily' && req.method === 'POST') return claimDaily(req, res);
+  if (pathname === '/api/play/guess' && req.method === 'POST') return guessLetter(req, res);
+
+  if (methods[pathname] && req.method !== methods[pathname]) {
+    res.setHeader('allow', methods[pathname]);
+    return sendJson(res, 405, { error: 'Method not allowed.' });
+  }
+  sendJson(res, 404, { error: 'Not found.' });
+}
+
 const port = Number(process.env.PORT || 4173);
-http.createServer((_req, res) => {
-  res.writeHead(501, { 'content-type': 'application/json' });
-  res.end(JSON.stringify({ error: 'not_implemented' }));
-}).listen(port, '127.0.0.1');
+if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+  console.error('PORT must be a TCP port.');
+  process.exit(1);
+}
+
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    const status = Number(err.status) || 500;
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    sendJson(res, status, { error: status === 500 ? 'Something went wrong.' : err.message });
+  });
+});
+
+server.on('error', (err) => {
+  console.error(err.message);
+  process.exit(1);
+});
+
+server.listen(port, '127.0.0.1');

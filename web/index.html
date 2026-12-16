@@ -7,9 +7,156 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <main>
-    <h1>GeoPuzzle2</h1>
-    <p>I want to create a new mobile application that combines traveling or maps with geocaching, using geofences and daily unlocks where by opening the app any given day you can also earn cashed uh prizes.</p>
+  <a class="skip" href="#host">Skip to the trail form</a>
+  <main class="notebook">
+    <header>
+      <div class="brand">
+        <svg class="compass" viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-width="3"></circle>
+          <path class="north" d="M32 8 L39 34 L32 29 L25 34 Z"></path>
+          <path class="south" d="M32 56 L25 30 L32 35 L39 30 Z"></path>
+        </svg>
+        <div>
+          <h1>GeoPuzzle2</h1>
+          <p class="lede">Hide a word in the yard. The kids pocket letters from the map and from the days you choose. The word stays folded until they earn it.</p>
+        </div>
+      </div>
+      <button type="button" id="theme" aria-pressed="false">Theme: Paper</button>
+    </header>
+
+    <div class="spread">
+      <section class="sheet" id="host" aria-labelledby="host-title">
+        <h2 id="host-title">Plant a trail</h2>
+        <p>Write the word, then hide the letters. Kids join with an invite and a nickname. They never need a password.</p>
+        <form id="host-form" method="post" action="/api/admin/trails">
+          <label for="phrase">Secret word or phrase
+            <input id="phrase" name="phrase" maxlength="80" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+          </label>
+          <div class="pair">
+            <label for="quota">Letters to pocket before the word opens
+              <input id="quota" name="letterQuota" type="number" min="1" max="100" value="3" required />
+            </label>
+            <label for="miss-limit">Wrong guesses allowed
+              <input id="miss-limit" name="missLimit" type="number" min="1" max="26" value="6" required />
+            </label>
+          </div>
+          <fieldset>
+            <legend>Days a daily letter can be taken</legend>
+            <div class="days">
+              <label><input type="checkbox" name="weekday" value="0" /> Sunday</label>
+              <label><input type="checkbox" name="weekday" value="1" /> Monday</label>
+              <label><input type="checkbox" name="weekday" value="2" /> Tuesday</label>
+              <label><input type="checkbox" name="weekday" value="3" /> Wednesday</label>
+              <label><input type="checkbox" name="weekday" value="4" /> Thursday</label>
+              <label><input type="checkbox" name="weekday" value="5" /> Friday</label>
+              <label><input type="checkbox" name="weekday" value="6" /> Saturday</label>
+            </div>
+          </fieldset>
+          <label for="daily">Daily letters, in the order they are given
+            <input id="daily" name="daily" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="R N" />
+          </label>
+          <fieldset>
+            <legend>Map pins</legend>
+            <p>A pin is a letter, a spot, and how close a player must stand. Pins may repeat a letter. More pins than the quota is fine.</p>
+            <div id="pins"></div>
+            <template id="pin-template">
+              <div class="pin-row">
+                <label>Letter
+                  <input name="letter" maxlength="1" autocomplete="off" autocapitalize="characters" required />
+                </label>
+                <label>Latitude
+                  <input name="lat" inputmode="decimal" autocomplete="off" required />
+                </label>
+                <label>Longitude
+                  <input name="lng" inputmode="decimal" autocomplete="off" required />
+                </label>
+                <label>Radius in meters
+                  <input name="radius" type="number" min="0" max="100000" value="80" required />
+                </label>
+                <button type="button" class="secondary remove-pin">Remove pin</button>
+              </div>
+            </template>
+            <button type="button" class="secondary" id="add-pin">Add another pin</button>
+          </fieldset>
+          <p id="host-error" class="alert" role="alert"></p>
+          <button type="submit" class="primary" id="plant">Plant the trail</button>
+        </form>
+        <div id="host-result" hidden>
+          <h3>Trail planted</h3>
+          <p>The word is folded away. Share this invite, not the word.</p>
+          <p class="token" id="invite-out"></p>
+          <p><a id="invite-link" href="#field">Open the field kit with this invite</a></p>
+          <button type="button" class="secondary" id="copy-invite">Copy invite</button>
+          <p id="copy-note" role="status"></p>
+        </div>
+      </section>
+
+      <section class="sheet" id="field" aria-labelledby="field-title">
+        <h2 id="field-title">Field kit</h2>
+        <p>Stand inside a pin to pocket a letter. On an open day, take the next letter in the queue. When the notebook opens, guess the word.</p>
+        <form id="join-form" method="post" action="/api/play/join">
+          <label for="invite">Invite
+            <input id="invite" name="inviteToken" autocomplete="off" required />
+          </label>
+          <label for="nickname">Nickname
+            <input id="nickname" name="nickname" maxlength="40" autocomplete="nickname" required />
+          </label>
+          <p id="join-error" class="alert" role="alert"></p>
+          <button type="submit" class="primary" id="join">Join the trail</button>
+        </form>
+
+        <div id="kit" hidden>
+          <p id="hello"></p>
+          <p id="board-status" class="status" role="status"></p>
+          <p id="progress"></p>
+          <p id="held"></p>
+          <ul id="pin-list"></ul>
+
+          <form id="claim-form" method="post" action="/api/play/claim">
+            <h3>Pocket a letter</h3>
+            <div class="pair">
+              <label for="here-lat">Latitude
+                <input id="here-lat" name="lat" inputmode="decimal" autocomplete="off" required />
+              </label>
+              <label for="here-lng">Longitude
+                <input id="here-lng" name="lng" inputmode="decimal" autocomplete="off" required />
+              </label>
+            </div>
+            <div class="actions">
+              <button type="button" class="secondary" id="locate">Use this phone's location</button>
+              <button type="submit" class="primary" id="pocket">Pocket the letter</button>
+            </div>
+            <p id="pocket-note" role="status"></p>
+          </form>
+
+          <form id="daily-form" method="post" action="/api/play/daily">
+            <h3>Daily letter</h3>
+            <label for="weekday">Trail day
+              <select id="weekday" name="weekday"></select>
+            </label>
+            <button type="submit" class="primary" id="take-daily">Take the daily letter</button>
+            <p id="daily-note" role="status"></p>
+          </form>
+
+          <form id="guess-form">
+            <h3>Guess the word</h3>
+            <div id="slots" class="slots" aria-hidden="true"></div>
+            <fieldset id="guess-box" disabled>
+              <legend>Choose a letter</legend>
+              <div class="letters" id="letters"></div>
+            </fieldset>
+            <p id="guess-note" role="status"></p>
+          </form>
+
+          <div id="celebration" class="celebration" hidden tabindex="-1">
+            <h3>Solved</h3>
+            <p id="celebration-copy">The word was earned. It stays on this page.</p>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
+  <noscript>This field kit needs JavaScript to plant a trail and pocket letters.</noscript>
+  <script type="module" src="/app.js"></script>
 </body>
 </html>

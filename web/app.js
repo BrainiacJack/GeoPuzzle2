@@ -1,0 +1,398 @@
+const hostForm = document.querySelector('#host-form');
+const pinsRoot = document.querySelector('#pins');
+const pinTemplate = document.querySelector('#pin-template');
+const hostError = document.querySelector('#host-error');
+const hostResult = document.querySelector('#host-result');
+const inviteOut = document.querySelector('#invite-out');
+const inviteLink = document.querySelector('#invite-link');
+const copyNote = document.querySelector('#copy-note');
+const plantButton = document.querySelector('#plant');
+
+const joinForm = document.querySelector('#join-form');
+const inviteInput = document.querySelector('#invite');
+const nicknameInput = document.querySelector('#nickname');
+const joinError = document.querySelector('#join-error');
+const joinButton = document.querySelector('#join');
+const kit = document.querySelector('#kit');
+const hello = document.querySelector('#hello');
+const boardStatus = document.querySelector('#board-status');
+const progress = document.querySelector('#progress');
+const held = document.querySelector('#held');
+const pinList = document.querySelector('#pin-list');
+const claimForm = document.querySelector('#claim-form');
+const hereLat = document.querySelector('#here-lat');
+const hereLng = document.querySelector('#here-lng');
+const locateButton = document.querySelector('#locate');
+const pocketButton = document.querySelector('#pocket');
+const pocketNote = document.querySelector('#pocket-note');
+const dailyForm = document.querySelector('#daily-form');
+const weekdaySelect = document.querySelector('#weekday');
+const dailyButton = document.querySelector('#take-daily');
+const dailyNote = document.querySelector('#daily-note');
+const slotsRoot = document.querySelector('#slots');
+const guessBox = document.querySelector('#guess-box');
+const lettersRoot = document.querySelector('#letters');
+const guessNote = document.querySelector('#guess-note');
+const celebration = document.querySelector('#celebration');
+const themeButton = document.querySelector('#theme');
+
+const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+let playerToken = sessionStorage.getItem('gp2-token') || '';
+let nickname = sessionStorage.getItem('gp2-name') || '';
+let here = null;
+
+function api(method, pathname, body, token) {
+  return fetch(pathname, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { 'x-player-token': token } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).then(async (res) => {
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = { error: 'The server sent an unreadable answer.' };
+    }
+    return { status: res.status, data };
+  });
+}
+
+function setBusy(button, busy, label) {
+  button.disabled = busy;
+  button.textContent = label;
+}
+
+function flash(node) {
+  node.classList.remove('flash');
+  void node.offsetWidth;
+  node.classList.add('flash');
+}
+
+function addPinRow() {
+  pinsRoot.append(pinTemplate.content.cloneNode(true));
+  refreshRemoveButtons();
+}
+
+function refreshRemoveButtons() {
+  const rows = [...pinsRoot.querySelectorAll('.pin-row')];
+  for (const row of rows) {
+    const button = row.querySelector('.remove-pin');
+    button.hidden = rows.length === 1;
+    button.onclick = () => {
+      row.remove();
+      refreshRemoveButtons();
+    };
+  }
+}
+
+function readLetters(value) {
+  const text = value.trim().toUpperCase();
+  if (!text) return [];
+  const letters = [];
+  for (const part of text.split(/[^A-Z]+/).filter(Boolean)) letters.push(...part);
+  return letters;
+}
+
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const earth = 6371000;
+  const toRad = (degrees) => (degrees * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * earth * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function currentTheme() {
+  if (document.documentElement.dataset.theme === 'night' || document.documentElement.dataset.theme === 'paper') {
+    return document.documentElement.dataset.theme;
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'paper';
+}
+
+function paintTheme() {
+  const theme = currentTheme();
+  themeButton.textContent = theme === 'night' ? 'Theme: Night' : 'Theme: Paper';
+  themeButton.setAttribute('aria-pressed', theme === 'night' ? 'true' : 'false');
+}
+
+themeButton.addEventListener('click', () => {
+  const next = currentTheme() === 'night' ? 'paper' : 'night';
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem('gp2-theme', next);
+  paintTheme();
+});
+
+const savedTheme = localStorage.getItem('gp2-theme');
+if (savedTheme === 'night' || savedTheme === 'paper') document.documentElement.dataset.theme = savedTheme;
+paintTheme();
+
+document.querySelector('#add-pin').addEventListener('click', addPinRow);
+addPinRow();
+
+for (let day = 0; day < 7; day += 1) {
+  const option = document.createElement('option');
+  option.value = String(day);
+  option.textContent = weekdayNames[day];
+  if (day === new Date().getDay()) option.selected = true;
+  weekdaySelect.append(option);
+}
+
+for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.letter = letter;
+  button.textContent = letter;
+  lettersRoot.append(button);
+}
+
+const params = new URLSearchParams(location.search);
+if (params.get('invite')) inviteInput.value = params.get('invite');
+const rememberedInvite = sessionStorage.getItem('gp2-host-invite');
+const rememberedTrail = sessionStorage.getItem('gp2-host-trail');
+if (rememberedInvite) showInvite(rememberedInvite, rememberedTrail);
+
+hostForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  hostError.textContent = '';
+  const phrase = document.querySelector('#phrase').value.trim();
+  const letterQuota = Number(document.querySelector('#quota').value);
+  const missLimit = Number(document.querySelector('#miss-limit').value);
+  const weekdays = [...hostForm.querySelectorAll('input[name="weekday"]:checked')].map((box) => Number(box.value));
+  const dailyQueue = readLetters(document.querySelector('#daily').value);
+  const pins = [...pinsRoot.querySelectorAll('.pin-row')].map((row) => ({
+    letter: row.querySelector('[name="letter"]').value.trim().toUpperCase(),
+    lat: Number(row.querySelector('[name="lat"]').value),
+    lng: Number(row.querySelector('[name="lng"]').value),
+    radiusM: Number(row.querySelector('[name="radius"]').value),
+  }));
+  if (pins.some((pin) => !/^[A-Z]$/.test(pin.letter))) {
+    hostError.textContent = 'Each pin needs one letter.';
+    return;
+  }
+  setBusy(plantButton, true, 'Planting');
+  const { status, data } = await api('POST', '/api/admin/trails', {
+    phrase,
+    letterQuota,
+    missLimit,
+    pins,
+    weekdays,
+    dailyQueue,
+  });
+  setBusy(plantButton, false, 'Plant the trail');
+  if (status !== 201 || !data?.inviteToken) {
+    hostError.textContent = data?.error || 'The trail was not planted.';
+    return;
+  }
+  document.querySelector('#phrase').value = '';
+  sessionStorage.setItem('gp2-host-invite', data.inviteToken);
+  sessionStorage.setItem('gp2-host-trail', data.trailId);
+  showInvite(data.inviteToken, data.trailId);
+});
+
+function showInvite(inviteToken, trailId) {
+  inviteOut.textContent = inviteToken;
+  const url = new URL(location.href);
+  url.search = `?invite=${encodeURIComponent(inviteToken)}`;
+  url.hash = 'field';
+  inviteLink.href = url.pathname + url.search + url.hash;
+  inviteLink.textContent = 'Open the field kit with this invite';
+  hostResult.hidden = false;
+  if (!inviteInput.value) inviteInput.value = inviteToken;
+  copyNote.textContent = trailId ? 'Invite ready to share.' : '';
+}
+
+document.querySelector('#copy-invite').addEventListener('click', async () => {
+  const token = inviteOut.textContent || '';
+  try {
+    await navigator.clipboard.writeText(token);
+    copyNote.textContent = 'Invite copied.';
+  } catch {
+    copyNote.textContent = 'Select the invite and copy it by hand.';
+  }
+});
+
+joinForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  joinError.textContent = '';
+  setBusy(joinButton, true, 'Joining');
+  const { status, data } = await api('POST', '/api/play/join', {
+    inviteToken: inviteInput.value.trim(),
+    nickname: nicknameInput.value.trim(),
+  });
+  setBusy(joinButton, false, 'Join the trail');
+  if (status !== 201 || !data?.playerToken) {
+    joinError.textContent = data?.error || 'The invite did not work.';
+    return;
+  }
+  playerToken = data.playerToken;
+  nickname = nicknameInput.value.trim();
+  sessionStorage.setItem('gp2-token', playerToken);
+  sessionStorage.setItem('gp2-invite', inviteInput.value.trim());
+  sessionStorage.setItem('gp2-name', nickname);
+  await refresh();
+});
+
+locateButton.addEventListener('click', () => {
+  if (!navigator.geolocation) {
+    pocketNote.textContent = 'This browser has no location service. Type the latitude and longitude.';
+    return;
+  }
+  setBusy(locateButton, true, 'Finding you');
+  navigator.geolocation.getCurrentPosition((position) => {
+    here = { lat: position.coords.latitude, lng: position.coords.longitude };
+    hereLat.value = String(here.lat);
+    hereLng.value = String(here.lng);
+    setBusy(locateButton, false, "Use this phone's location");
+    pocketNote.textContent = 'Location filled in. Pocket the letter if you are standing on a pin.';
+    refresh().catch(() => {});
+  }, () => {
+    setBusy(locateButton, false, "Use this phone's location");
+    pocketNote.textContent = 'Location was blocked. Type the latitude and longitude.';
+  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 });
+});
+
+claimForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const lat = Number(hereLat.value);
+  const lng = Number(hereLng.value);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    pocketNote.textContent = 'Enter a latitude and a longitude.';
+    return;
+  }
+  here = { lat, lng };
+  setBusy(pocketButton, true, 'Checking the spot');
+  const { status, data } = await api('POST', '/api/play/claim', { lat, lng }, playerToken);
+  setBusy(pocketButton, false, 'Pocket the letter');
+  if (status === 401) return dropSession();
+  if (status === 200 && data?.claimed) {
+    pocketNote.textContent = `Pocketed the letter ${data.letter}.`;
+    flash(pocketNote);
+  } else {
+    pocketNote.textContent = data?.reason || 'No open pin is within reach.';
+  }
+  await refresh();
+});
+
+dailyForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  setBusy(dailyButton, true, 'Taking the letter');
+  const { status, data } = await api('POST', '/api/play/daily', { weekday: Number(weekdaySelect.value) }, playerToken);
+  setBusy(dailyButton, false, 'Take the daily letter');
+  if (status === 401) return dropSession();
+  if (status === 200 && data?.letter) {
+    dailyNote.textContent = `Today's letter is ${data.letter}.`;
+    flash(dailyNote);
+  } else {
+    dailyNote.textContent = data?.reason || 'No daily letter on that day.';
+  }
+  await refresh();
+});
+
+lettersRoot.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-letter]');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  const { status, data } = await api('POST', '/api/play/guess', { letter: button.dataset.letter }, playerToken);
+  if (status === 401) return dropSession();
+  if (status === 200 && data?.correct) guessNote.textContent = `${data.letter} fits.`;
+  else if (status === 200) guessNote.textContent = `${button.dataset.letter} is a miss.`;
+  else guessNote.textContent = data?.error || 'That guess was not accepted.';
+  await refresh();
+});
+
+function dropSession() {
+  playerToken = '';
+  sessionStorage.removeItem('gp2-token');
+  kit.hidden = true;
+  joinError.textContent = 'That session is gone. Join again with the invite.';
+}
+
+function renderBoard(board) {
+  kit.hidden = false;
+  hello.textContent = nickname ? `Hello, ${nickname}.` : 'Hello.';
+  boardStatus.textContent = board.status || (board.unlocked ? 'Open' : 'Locked');
+  const still = Number(board.still) || 0;
+  if (board.solved) progress.textContent = 'Every letter is in place.';
+  else if (!board.unlocked) {
+    progress.textContent = still === 1
+      ? '1 letter still to pocket.'
+      : `${still} letters still to pocket.`;
+  } else progress.textContent = 'The notebook is open. Guess the remaining letters.';
+  progress.textContent += ` Misses: ${board.misses} of ${board.missLimit}.`;
+
+  held.textContent = board.held?.length
+    ? `Pocketed letters: ${board.held.join(' ')}`
+    : 'Nothing pocketed yet.';
+
+  pinList.replaceChildren();
+  const pins = board.pins || [];
+  if (!pins.length) {
+    const item = document.createElement('li');
+    item.textContent = 'No map pins. Daily letters are the only pockets.';
+    pinList.append(item);
+  }
+  pins.forEach((pin, index) => {
+    const item = document.createElement('li');
+    let text = `Pin ${index + 1}. ${pin.claimed ? `Pocketed ${pin.letter}` : 'Not pocketed'}.`;
+    if (here && Number.isFinite(pin.lat) && Number.isFinite(pin.lng)) {
+      const meters = Math.round(haversineMeters(here.lat, here.lng, pin.lat, pin.lng));
+      text += ` About ${meters} meters from you.`;
+    }
+    item.textContent = text;
+    const link = document.createElement('a');
+    link.href = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(pin.lat)}&mlon=${encodeURIComponent(pin.lng)}#map=18/${pin.lat}/${pin.lng}`;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.textContent = 'Open the map';
+    item.append(' ', link);
+    pinList.append(item);
+  });
+
+  const open = board.unlocked === true && board.solved !== true && board.status !== 'Out of misses';
+  guessBox.disabled = !open;
+  slotsRoot.replaceChildren();
+  if (board.unlocked && Array.isArray(board.slots)) {
+    const letterSlots = board.slots.filter((slot) => slot.kind === 'letter');
+    const revealedCount = letterSlots.filter((slot) => slot.revealed).length;
+    slotsRoot.setAttribute('aria-hidden', 'false');
+    slotsRoot.setAttribute('aria-label', `${revealedCount} of ${letterSlots.length} letters filled`);
+    for (const slot of board.slots) {
+      const mark = document.createElement('span');
+      mark.className = slot.kind === 'gap' ? 'slot gap' : 'slot';
+      mark.textContent = slot.kind === 'gap' ? slot.ch : (slot.revealed ? slot.ch : '');
+      if (slot.kind === 'letter' && !slot.revealed) mark.setAttribute('aria-label', 'blank');
+      slotsRoot.append(mark);
+    }
+  } else {
+    slotsRoot.setAttribute('aria-hidden', 'true');
+  }
+
+  const used = new Set([...(board.held || []), ...(board.wrong || [])]);
+  for (const button of lettersRoot.querySelectorAll('button')) {
+    button.disabled = !open || used.has(button.dataset.letter);
+  }
+
+  const showCelebration = board.solved === true;
+  const celebrationWasHidden = celebration.hidden;
+  celebration.hidden = !showCelebration;
+  if (showCelebration && celebrationWasHidden) celebration.focus();
+}
+
+async function refresh() {
+  if (!playerToken) return;
+  const { status, data } = await api('GET', '/api/play/board', undefined, playerToken);
+  if (status === 401) return dropSession();
+  if (status !== 200 || !data) {
+    joinError.textContent = data?.error || 'The board did not load.';
+    return;
+  }
+  joinError.textContent = '';
+  renderBoard(data);
+}
+
+if (playerToken) refresh().catch(() => dropSession());
