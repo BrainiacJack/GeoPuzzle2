@@ -1,0 +1,36 @@
+Error: GET /api/health returned HTTP 501 {"error":"not_implemented"}
+    at waitForHealth (file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:39:53)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:66:21
+file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:25
+  throw new Error(message);
+        ^
+
+Error: Error: GET /api/health returned HTTP 501 {"error":"not_implemented"}
+    at waitForHealth (file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:39:53)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:66:21
+    at fail (file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:25:9)
+    at file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:173:3
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+Node.js v22.24.0
+
+Command failed: /usr/local/bin/node scripts/smoke.mjs
+Error: GET /api/health returned HTTP 501 {"error":"not_implemented"}
+    at waitForHealth (file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:39:53)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:66:21
+file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:25
+  throw new Error(message);
+        ^
+
+Error: Error: GET /api/health returned HTTP 501 {"error":"not_implemented"}
+    at waitForHealth (file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:39:53)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:66:21
+    at fail (file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:25:9)
+    at file:///Users/jeffreyrr/code/BrainiacJack/GeoPuzzle2/scripts/smoke.mjs:173:3
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+Node.js v22.24.0

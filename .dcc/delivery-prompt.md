@@ -21,7 +21,7 @@ The web app needs a host screen to plant a trail and a player screen to join, cl
 
 Design follows PLAN.md. Read BRIEF.md for the spoken requirements.
 
-You may read ../GeoPuzzle relative to this repository to see the quality bar of an earlier delivery of a similar brief. Do not copy that repository. This repo must satisfy its own smoke test.
+A sibling checkout at ../GeoPuzzle is a quality reference only. Stay inside this repository. Do not copy that project. scripts/smoke.mjs is the contract.
 
 Do not require Firebase, a Google account, or a phone. Commit your work with git when the smoke test passes.
 
