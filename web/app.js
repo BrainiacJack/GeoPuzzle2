@@ -1,3 +1,5 @@
+import { haversineMeters } from '/shared/haversine.mjs';
+
 const hostForm = document.querySelector('#host-form');
 const pinsRoot = document.querySelector('#pins');
 const pinTemplate = document.querySelector('#pin-template');
@@ -95,16 +97,6 @@ function readLetters(value) {
   const letters = [];
   for (const part of text.split(/[^A-Z]+/).filter(Boolean)) letters.push(...part);
   return letters;
-}
-
-function haversineMeters(lat1, lng1, lat2, lng2) {
-  const earth = 6371000;
-  const toRad = (degrees) => (degrees * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a = Math.sin(dLat / 2) ** 2
-    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * earth * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
 function currentTheme() {
