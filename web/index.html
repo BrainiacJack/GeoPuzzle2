@@ -28,6 +28,15 @@
       <section class="sheet" id="host" aria-labelledby="host-title">
         <h2 id="host-title">Plant a trail</h2>
         <p>Write the word, then hide the letters. Kids join with an invite and a nickname. They never need a password.</p>
+        <form id="host-signin" method="post" action="/api/admin/session" novalidate>
+          <h3>Sign in</h3>
+          <p>Use the host code from when you planted the trail. A co-parent uses the code you handed them.</p>
+          <label for="host-code">Host code
+            <input id="host-code" name="hostToken" autocomplete="off" spellcheck="false" required />
+          </label>
+          <p id="signin-error" class="alert" role="alert"></p>
+          <button type="submit" class="primary" id="signin">Sign in</button>
+        </form>
         <form id="host-form" method="post" action="/api/admin/trails">
           <label for="phrase">Secret word or phrase
             <input id="phrase" name="phrase" maxlength="80" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
@@ -85,13 +94,39 @@
           <h3>Trail planted</h3>
           <p>The word is folded away. Share this invite, not the word.</p>
           <p class="token" id="invite-out"></p>
-          <p><a id="invite-link" href="#field">Open the field kit with this invite</a></p>
+          <p><a id="invite-link" href="#player">Open the field kit with this invite</a></p>
           <button type="button" class="secondary" id="copy-invite">Copy invite</button>
           <p id="copy-note" role="status"></p>
+          <h3>Host code</h3>
+          <p>This code signs you in on the web. It is not the invite the kids use.</p>
+          <p class="token" id="host-code-out"></p>
+          <button type="button" class="secondary" id="copy-host">Copy host code</button>
+        </div>
+        <div id="roster" hidden>
+          <h3 id="roster-title" tabindex="-1">Who is on the trail</h3>
+          <p id="host-signed-in" role="status"></p>
+          <p id="progress-counts" role="status"></p>
+          <p id="progress-empty"></p>
+          <ul id="progress-list" class="roster"></ul>
+          <p id="progress-error" class="alert" role="alert"></p>
+          <button type="button" class="secondary" id="refresh-progress">Refresh progress</button>
+          <form id="coadmin-form" method="post" action="/api/admin/co-admins" novalidate>
+            <h3>Invite a co-parent</h3>
+            <p>They can sign in with their own code and see the same progress. They never see the hidden word.</p>
+            <label for="coadmin-email">Co-parent email
+              <input id="coadmin-email" name="email" type="email" autocomplete="email" maxlength="120" required />
+            </label>
+            <p id="coadmin-error" class="alert" role="alert"></p>
+            <button type="submit" class="primary" id="invite-coadmin">Invite a co-parent</button>
+            <p id="coadmin-note" role="status"></p>
+            <p class="token" id="coadmin-code" hidden></p>
+            <button type="button" class="secondary" id="copy-coadmin" hidden>Copy co-parent code</button>
+          </form>
+          <button type="button" class="secondary" id="signout">Sign out</button>
         </div>
       </section>
 
-      <section class="sheet" id="field" aria-labelledby="field-title">
+      <section class="sheet" id="player" aria-labelledby="field-title">
         <h2 id="field-title">Field kit</h2>
         <p>Stand inside a pin to pocket a letter. On an open day, take the next letter in the queue. When the notebook opens, guess the word.</p>
         <form id="join-form" method="post" action="/api/play/join">

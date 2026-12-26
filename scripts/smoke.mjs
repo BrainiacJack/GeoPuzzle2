@@ -78,14 +78,20 @@ try {
   } else {
     console.log('home ok');
   }
+  if (!html.includes('id="host"') || !html.includes('id="player"')) {
+    fail('The home page needs a host section (id="host") and a player section (id="player").');
+  } else {
+    console.log('host and player screens');
+  }
 
   const base = 'http://127.0.0.1:' + port;
-  async function call(method, pathname, body, token) {
+  async function call(method, pathname, body, token, hostToken) {
     const res = await fetch(base + pathname, {
       method,
       headers: {
         'content-type': 'application/json',
         ...(token ? { 'x-player-token': token } : {}),
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -113,11 +119,51 @@ try {
   } else {
     console.log('trail created without leaking the phrase');
   }
+  const hostToken = created.body.hostToken;
+  if (!hostToken) {
+    fail('POST /api/admin/trails must return a hostToken so the host can sign in. Got ' + createdRaw);
+  }
+  const session = await call('GET', '/api/admin/session', undefined, undefined, hostToken);
+  if (session.status !== 200 || session.body?.trailId !== created.body.trailId || session.body?.role !== 'owner') {
+    fail('GET /api/admin/session must identify the host. Got ' + session.status + ' ' + session.raw);
+  }
+  const noAuth = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(created.body.trailId));
+  if (noAuth.status !== 401) {
+    fail('Progress without a host code must return 401. Got ' + noAuth.status + ' ' + noAuth.raw);
+  }
 
   const joined = await call('POST', '/api/play/join', { inviteToken: created.body.inviteToken, nickname: 'Kid' });
   const token = joined.body?.playerToken;
   if (joined.status !== 201 || !token) {
     fail('POST /api/play/join must return 201 { playerToken } but returned ' + joined.raw);
+  }
+
+  const early = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(created.body.trailId), undefined, undefined, hostToken);
+  const kid = early.body?.players?.[0];
+  if (early.status !== 200 || early.body?.players?.length !== 1 || kid?.nickname !== 'Kid' || kid?.status !== 'Locked' || kid?.unlocked !== false || kid?.pickups !== 0) {
+    fail('Host progress must list the new player as locked. Got ' + early.status + ' ' + early.raw);
+  }
+  if ((early.raw || '').toUpperCase().includes(phrase) || early.body?.counts?.players !== 1) {
+    fail('Progress leaked the phrase or the player count. Got ' + early.raw);
+  } else {
+    console.log('host progress locked');
+  }
+  const badEmail = await call('POST', '/api/admin/co-admins', { trailId: created.body.trailId, email: 'not-an-email' }, undefined, hostToken);
+  if (badEmail.status !== 400) {
+    fail('A co-parent invite needs an email. Got ' + badEmail.status + ' ' + badEmail.raw);
+  }
+  const coadmin = await call('POST', '/api/admin/co-admins', { trailId: created.body.trailId, email: 'co-parent@example.com' }, undefined, hostToken);
+  if (coadmin.status !== 201 || !coadmin.body?.coAdminId || !coadmin.body?.coAdminToken) {
+    fail('POST /api/admin/co-admins must return 201 { coAdminId, coAdminToken }. Got ' + coadmin.status + ' ' + coadmin.raw);
+  }
+  if ((coadmin.raw || '').toUpperCase().includes(phrase)) {
+    fail('The co-parent response leaked the phrase.');
+  }
+  const asCo = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(created.body.trailId), undefined, undefined, coadmin.body.coAdminToken);
+  if (asCo.status !== 200 || asCo.body?.players?.length !== 1 || asCo.body?.coAdmins?.[0]?.email !== 'co-parent@example.com') {
+    fail('A co-parent host code must see the same progress. Got ' + asCo.status + ' ' + asCo.raw);
+  } else {
+    console.log('co-parent signed in');
   }
 
   const locked = await call('GET', '/api/play/board', undefined, token);
@@ -167,6 +213,16 @@ try {
     fail('Guessing the last letter N must solve BARN. Got guess ' + solved.raw + ' board ' + board.raw);
   } else {
     console.log('solved');
+  }
+  const done = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(created.body.trailId), undefined, undefined, hostToken);
+  const solvedKid = done.body?.players?.find((player) => player.nickname === 'Kid');
+  if (done.status !== 200 || solvedKid?.solved !== true || solvedKid?.status !== 'Solved' || !(done.body?.counts?.solves >= 1)) {
+    fail('Host progress must show the solved player. Got ' + done.status + ' ' + done.raw);
+  }
+  if ((done.raw || '').toUpperCase().includes(phrase)) {
+    fail('Solved progress leaked the phrase.');
+  } else {
+    console.log('host progress solved');
   }
 
 } catch (err) {
