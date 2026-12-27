@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { haversineMeters } from '../../shared/haversine.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const webRoot = path.join(root, 'web');
+const sharedRoot = path.join(root, 'shared');
 
 const trails = new Map();
 const invites = new Map();
@@ -152,17 +154,6 @@ function covered(phrase, known) {
     if (!known.has(ch)) return false;
   }
   return true;
-}
-
-// Mean Earth radius in meters. Distance is compared with <= radiusM.
-function haversineMeters(lat1, lng1, lat2, lng2) {
-  const earth = 6371000;
-  const toRad = (degrees) => (degrees * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a = Math.sin(dLat / 2) ** 2
-    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * earth * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
 function parseTrail(body) {
@@ -568,8 +559,8 @@ function serveHome(res) {
   res.end(body);
 }
 
-function serveFile(res, fileName, type) {
-  const body = fs.readFileSync(path.join(webRoot, fileName));
+function serveFile(res, fileName, type, base = webRoot) {
+  const body = fs.readFileSync(path.join(base, fileName));
   res.writeHead(200, {
     'content-type': type,
     'content-length': body.length,
@@ -605,6 +596,9 @@ async function handle(req, res) {
   }
   if (req.method === 'GET' && pathname === '/app.js') {
     return serveFile(res, 'app.js', 'text/javascript; charset=utf-8');
+  }
+  if (req.method === 'GET' && pathname === '/shared/haversine.mjs') {
+    return serveFile(res, 'haversine.mjs', 'text/javascript; charset=utf-8', sharedRoot);
   }
   if (req.method === 'GET' && pathname === '/favicon.ico') {
     res.writeHead(204);
