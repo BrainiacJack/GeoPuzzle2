@@ -10,6 +10,8 @@ const webRoot = path.join(root, 'web');
 const trails = new Map();
 const invites = new Map();
 const players = new Map();
+const hosts = new Map();
+const issuedIds = new Set();
 
 function productName() {
   const fromEnv = process.env.PRODUCT_NAME;
@@ -100,11 +102,17 @@ function digitString(length) {
 function mintId(reserved) {
   for (;;) {
     const id = digitString(20);
-    if (reserved?.has(id)) continue;
-    if (trails.has(id) || invites.has(id) || players.has(id)) continue;
+    if (reserved?.has(id) || issuedIds.has(id)) continue;
+    if (trails.has(id) || invites.has(id) || players.has(id) || hosts.has(id)) continue;
+    issuedIds.add(id);
     reserved?.add(id);
     return id;
   }
+}
+
+function headerToken(req, name) {
+  const header = req.headers[name];
+  return typeof header === 'string' ? header.trim() : '';
 }
 
 function normalizePhrase(phrase) {
@@ -222,12 +230,19 @@ function parseTrail(body) {
   return { phrase, letterQuota, missLimit, pins, weekdays, dailyQueue };
 }
 
-function snapshot(trail, player) {
+function trailStatus(trail, player) {
   // Each pin claim and each daily letter counts as one pickup, even when the letter repeats.
   const unlocked = player.pickups >= trail.letterQuota;
   const known = knownLetters(player);
   const solved = unlocked && covered(trail.phrase, known.seen);
   const failed = unlocked && !solved && player.misses >= trail.missLimit;
+  const status = solved ? 'Solved' : failed ? 'Out of misses' : unlocked ? 'Open' : 'Locked';
+  return { unlocked, solved, failed, status, known };
+}
+
+function snapshot(trail, player) {
+  const state = trailStatus(trail, player);
+  const { unlocked, solved, known } = state;
   const body = {
     unlocked,
     solved,
@@ -236,7 +251,7 @@ function snapshot(trail, player) {
     pickups: player.pickups,
     letterQuota: trail.letterQuota,
     still: Math.max(0, trail.letterQuota - player.pickups),
-    status: solved ? 'Solved' : failed ? 'Out of misses' : unlocked ? 'Open' : 'Locked',
+    status: state.status,
     held: known.ordered,
     pins: trail.pins.map((pin) => {
       const claimed = player.claimedPinIds.has(pin.id);
@@ -265,8 +280,7 @@ function snapshot(trail, player) {
 }
 
 function requirePlayer(req, res) {
-  const header = req.headers['x-player-token'];
-  const token = typeof header === 'string' ? header : '';
+  const token = headerToken(req, 'x-player-token');
   const player = token ? players.get(token) : undefined;
   const trail = player ? trails.get(player.trailId) : undefined;
   if (!player || !trail) {
@@ -276,12 +290,113 @@ function requirePlayer(req, res) {
   return { player, trail };
 }
 
+// Local host codes stand in for sign-in. Google accounts are out of scope.
+function requireHost(req, res, trailId) {
+  const token = headerToken(req, 'x-host-token');
+  const host = token ? hosts.get(token) : undefined;
+  const trail = host ? trails.get(host.trailId) : undefined;
+  if (!host || !trail || host.trailId !== trailId) {
+    sendJson(res, 401, { error: 'Sign in with a host code for this trail.' });
+    return null;
+  }
+  return { host, trail };
+}
+
+function progressBody(trail) {
+  const rows = [];
+  let pickups = 0;
+  let misses = 0;
+  let solves = 0;
+  for (const player of players.values()) {
+    if (player.trailId !== trail.id) continue;
+    const state = trailStatus(trail, player);
+    if (state.solved) solves += 1;
+    pickups += player.pickups;
+    misses += player.misses;
+    rows.push({
+      nickname: player.nickname,
+      pickups: player.pickups,
+      letterQuota: trail.letterQuota,
+      still: Math.max(0, trail.letterQuota - player.pickups),
+      misses: player.misses,
+      missLimit: trail.missLimit,
+      unlocked: state.unlocked,
+      solved: state.solved,
+      status: state.status,
+      held: state.known.ordered,
+    });
+  }
+  return {
+    trailId: trail.id,
+    players: rows,
+    coAdmins: trail.coAdmins.map((admin) => ({ coAdminId: admin.coAdminId, email: admin.email })),
+    counts: {
+      players: rows.length,
+      pickups,
+      solves,
+      misses,
+    },
+  };
+}
+
+function getSession(req, res) {
+  const token = headerToken(req, 'x-host-token');
+  const host = token ? hosts.get(token) : undefined;
+  const trail = host ? trails.get(host.trailId) : undefined;
+  if (!host || !trail) {
+    return sendJson(res, 401, { error: 'That host code does not match a trail.' });
+  }
+  sendJson(res, 200, { trailId: host.trailId, role: host.role, email: host.email });
+}
+
+function getProgress(req, res, url) {
+  const trailId = url.searchParams.get('trailId')?.trim() || '';
+  if (!trailId) return sendJson(res, 400, { error: 'Name the trail.' });
+  const session = requireHost(req, res, trailId);
+  if (!session) return;
+  sendJson(res, 200, progressBody(session.trail));
+}
+
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+
+async function createCoAdmin(req, res) {
+  const body = await readJson(req);
+  const trailId = typeof body.trailId === 'string' ? body.trailId.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!trailId) return sendJson(res, 400, { error: 'Name the trail.' });
+  const session = requireHost(req, res, trailId);
+  if (!session) return;
+  if (!email || email.length > 120 || !EMAIL_RE.test(email)) {
+    return sendJson(res, 400, { error: 'Enter an email address for the co-parent.' });
+  }
+  const existing = session.trail.coAdmins.find((admin) => admin.email === email);
+  if (existing) {
+    return sendJson(res, 409, { error: 'That co-parent is already on this trail.' });
+  }
+  if (session.trail.coAdmins.length >= 20) {
+    return sendJson(res, 422, { error: 'This trail already has enough co-parents.' });
+  }
+  const coAdminId = mintId();
+  const coAdminToken = mintId();
+  const record = { coAdminId, email, token: coAdminToken };
+  session.trail.coAdmins.push(record);
+  hosts.set(coAdminToken, {
+    token: coAdminToken,
+    trailId,
+    role: 'co-admin',
+    email,
+    coAdminId,
+  });
+  sendJson(res, 201, { coAdminId, coAdminToken });
+}
+
 async function createTrail(req, res) {
   const body = await readJson(req);
   const parsed = parseTrail(body);
   if (parsed.error) return sendJson(res, 400, { error: parsed.error });
   const trailId = mintId();
   const inviteToken = mintId();
+  const hostToken = mintId();
   trails.set(trailId, {
     id: trailId,
     phrase: parsed.phrase,
@@ -290,9 +405,18 @@ async function createTrail(req, res) {
     pins: parsed.pins,
     weekdays: parsed.weekdays,
     dailyQueue: parsed.dailyQueue,
+    ownerToken: hostToken,
+    coAdmins: [],
   });
   invites.set(inviteToken, trailId);
-  sendJson(res, 201, { trailId, inviteToken });
+  hosts.set(hostToken, {
+    token: hostToken,
+    trailId,
+    role: 'owner',
+    email: null,
+    coAdminId: null,
+  });
+  sendJson(res, 201, { trailId, inviteToken, hostToken });
 }
 
 async function joinTrail(req, res) {
@@ -458,6 +582,9 @@ function serveFile(res, fileName, type) {
 const methods = {
   '/api/health': 'GET',
   '/api/admin/trails': 'POST',
+  '/api/admin/session': 'GET',
+  '/api/admin/progress': 'GET',
+  '/api/admin/co-admins': 'POST',
   '/api/play/join': 'POST',
   '/api/play/board': 'GET',
   '/api/play/claim': 'POST',
@@ -485,6 +612,9 @@ async function handle(req, res) {
     return;
   }
   if (pathname === '/api/admin/trails' && req.method === 'POST') return createTrail(req, res);
+  if (pathname === '/api/admin/session' && req.method === 'GET') return getSession(req, res);
+  if (pathname === '/api/admin/progress' && req.method === 'GET') return getProgress(req, res, url);
+  if (pathname === '/api/admin/co-admins' && req.method === 'POST') return createCoAdmin(req, res);
   if (pathname === '/api/play/join' && req.method === 'POST') return joinTrail(req, res);
   if (pathname === '/api/play/board' && req.method === 'GET') return getBoard(req, res);
   if (pathname === '/api/play/claim' && req.method === 'POST') return claimPin(req, res);

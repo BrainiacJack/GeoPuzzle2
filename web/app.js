@@ -7,6 +7,25 @@ const inviteOut = document.querySelector('#invite-out');
 const inviteLink = document.querySelector('#invite-link');
 const copyNote = document.querySelector('#copy-note');
 const plantButton = document.querySelector('#plant');
+const hostSignin = document.querySelector('#host-signin');
+const hostCodeInput = document.querySelector('#host-code');
+const signinError = document.querySelector('#signin-error');
+const signinButton = document.querySelector('#signin');
+const hostCodeOut = document.querySelector('#host-code-out');
+const roster = document.querySelector('#roster');
+const hostSignedIn = document.querySelector('#host-signed-in');
+const progressCounts = document.querySelector('#progress-counts');
+const progressEmpty = document.querySelector('#progress-empty');
+const progressList = document.querySelector('#progress-list');
+const progressError = document.querySelector('#progress-error');
+const refreshProgressButton = document.querySelector('#refresh-progress');
+const coadminForm = document.querySelector('#coadmin-form');
+const coadminEmail = document.querySelector('#coadmin-email');
+const coadminError = document.querySelector('#coadmin-error');
+const coadminButton = document.querySelector('#invite-coadmin');
+const coadminNote = document.querySelector('#coadmin-note');
+const coadminCode = document.querySelector('#coadmin-code');
+const copyCoadmin = document.querySelector('#copy-coadmin');
 
 const joinForm = document.querySelector('#join-form');
 const inviteInput = document.querySelector('#invite');
@@ -39,14 +58,17 @@ const themeButton = document.querySelector('#theme');
 const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 let playerToken = sessionStorage.getItem('gp2-token') || '';
 let nickname = sessionStorage.getItem('gp2-name') || '';
+let hostToken = sessionStorage.getItem('gp2-host-token') || '';
+let hostRole = sessionStorage.getItem('gp2-host-role') || '';
 let here = null;
 
-function api(method, pathname, body, token) {
+function api(method, pathname, body, token, hostToken) {
   return fetch(pathname, {
     method,
     headers: {
       'content-type': 'application/json',
       ...(token ? { 'x-player-token': token } : {}),
+      ...(hostToken ? { 'x-host-token': hostToken } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).then(async (res) => {
@@ -184,7 +206,7 @@ hostForm.addEventListener('submit', async (event) => {
     dailyQueue,
   });
   setBusy(plantButton, false, 'Plant the trail');
-  if (status !== 201 || !data?.inviteToken) {
+  if (status !== 201 || !data?.inviteToken || !data?.hostToken) {
     hostError.textContent = data?.error || 'The trail was not planted.';
     return;
   }
@@ -192,13 +214,191 @@ hostForm.addEventListener('submit', async (event) => {
   sessionStorage.setItem('gp2-host-invite', data.inviteToken);
   sessionStorage.setItem('gp2-host-trail', data.trailId);
   showInvite(data.inviteToken, data.trailId);
+  hostCodeOut.textContent = data.hostToken;
+  await adoptHost(data.hostToken);
+});
+
+function signedInCopy(role, email) {
+  if (role === 'co-admin') {
+    return email ? `Signed in as a co-parent (${email}).` : 'Signed in as a co-parent.';
+  }
+  return 'Signed in as the host of this trail.';
+}
+
+function showRosterShell(role, email) {
+  hostSignin.hidden = true;
+  roster.hidden = false;
+  hostSignedIn.textContent = signedInCopy(role, email);
+}
+
+function clearCoadminReveal() {
+  coadminNote.textContent = '';
+  coadminCode.textContent = '';
+  coadminCode.hidden = true;
+  copyCoadmin.hidden = true;
+}
+
+function renderProgress(data) {
+  const players = Array.isArray(data?.players) ? data.players : [];
+  const counts = data?.counts || {};
+  const playersCount = Number(counts.players) || 0;
+  const pickups = Number(counts.pickups) || 0;
+  const solves = Number(counts.solves) || 0;
+  const misses = Number(counts.misses) || 0;
+  const word = (count, singular, plural) => `${count} ${count === 1 ? singular : plural}`;
+  progressCounts.textContent = `${word(playersCount, 'player', 'players')}. ${word(pickups, 'letter', 'letters')} pocketed. ${solves} solved. ${word(misses, 'miss', 'misses')}.`;
+  progressList.replaceChildren();
+  progressEmpty.hidden = players.length > 0;
+  progressEmpty.textContent = players.length ? '' : 'No one has joined this trail yet.';
+  for (const player of players) {
+    const item = document.createElement('li');
+    const who = document.createElement('p');
+    who.className = 'who';
+    who.textContent = player.nickname || 'Player';
+    const status = document.createElement('p');
+    status.className = 'status';
+    status.textContent = player.status || (player.unlocked ? 'Open' : 'Locked');
+    const pocket = document.createElement('p');
+    const still = Number(player.still) || 0;
+    pocket.textContent = player.solved
+      ? 'Every letter is in place.'
+      : `${player.pickups} of ${player.letterQuota} letters pocketed. ${still} still to pocket.`;
+    const misses = document.createElement('p');
+    misses.textContent = `Misses: ${player.misses} of ${player.missLimit}.`;
+    const heldLine = document.createElement('p');
+    heldLine.textContent = player.held?.length
+      ? `Pocketed letters: ${player.held.join(' ')}`
+      : 'Nothing pocketed yet.';
+    item.append(who, status, pocket, misses, heldLine);
+    progressList.append(item);
+  }
+}
+
+async function loadProgress() {
+  if (!hostToken) return;
+  progressError.textContent = '';
+  const { status, data } = await api('GET', '/api/admin/progress?trailId=' + encodeURIComponent(sessionStorage.getItem('gp2-host-trail') || ''), undefined, undefined, hostToken);
+  if (status === 401) return dropHost('That host code is no longer signed in.');
+  if (status !== 200 || !data) {
+    progressError.textContent = data?.error || 'Progress did not load.';
+    return;
+  }
+  renderProgress(data);
+}
+
+async function adoptHost(token) {
+  signinError.textContent = '';
+  const { status, data } = await api('GET', '/api/admin/session', undefined, undefined, token);
+  if (status !== 200 || !data?.trailId) {
+    signinError.textContent = data?.error || 'That host code did not match a trail.';
+    return false;
+  }
+  hostToken = token;
+  hostRole = data.role || 'owner';
+  sessionStorage.setItem('gp2-host-token', hostToken);
+  sessionStorage.setItem('gp2-host-role', hostRole);
+  sessionStorage.setItem('gp2-host-trail', data.trailId);
+  if (data.email) sessionStorage.setItem('gp2-host-email', data.email);
+  else sessionStorage.removeItem('gp2-host-email');
+  showRosterShell(hostRole, data.email);
+  clearCoadminReveal();
+  await loadProgress();
+  return true;
+}
+
+function dropHost(message) {
+  hostToken = '';
+  hostRole = '';
+  sessionStorage.removeItem('gp2-host-token');
+  sessionStorage.removeItem('gp2-host-role');
+  sessionStorage.removeItem('gp2-host-email');
+  roster.hidden = true;
+  hostSignin.hidden = false;
+  if (message) signinError.textContent = message;
+}
+
+hostSignin.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  signinError.textContent = '';
+  if (!hostCodeInput.value.trim()) {
+    signinError.textContent = 'Enter the host code.';
+    return;
+  }
+  setBusy(signinButton, true, 'Signing in');
+  const ok = await adoptHost(hostCodeInput.value.trim());
+  setBusy(signinButton, false, 'Sign in');
+  if (ok) {
+    hostCodeInput.value = '';
+    roster.querySelector('#roster-title')?.focus?.();
+  }
+});
+
+document.querySelector('#signout').addEventListener('click', () => {
+  dropHost('');
+  signinError.textContent = '';
+  hostCodeInput.focus();
+});
+
+refreshProgressButton.addEventListener('click', () => {
+  setBusy(refreshProgressButton, true, 'Refreshing');
+  loadProgress().finally(() => setBusy(refreshProgressButton, false, 'Refresh progress'));
+});
+
+coadminForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  coadminError.textContent = '';
+  const email = coadminEmail.value.trim();
+  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
+    coadminError.textContent = 'Enter an email address for the co-parent.';
+    return;
+  }
+  coadminNote.textContent = '';
+  const trailId = sessionStorage.getItem('gp2-host-trail') || '';
+  setBusy(coadminButton, true, 'Inviting');
+  const { status, data } = await api('POST', '/api/admin/co-admins', {
+    trailId,
+    email,
+  }, undefined, hostToken);
+  setBusy(coadminButton, false, 'Invite a co-parent');
+  if (status === 401) return dropHost('That host code is no longer signed in.');
+  if (status !== 201 || !data?.coAdminToken) {
+    coadminError.textContent = data?.error || 'The co-parent was not added.';
+    coadminCode.hidden = true;
+    copyCoadmin.hidden = true;
+    return;
+  }
+  coadminEmail.value = '';
+  coadminNote.textContent = 'Co-parent added. Give them this host code. It is not the kids’ invite.';
+  coadminCode.textContent = data.coAdminToken;
+  coadminCode.hidden = false;
+  copyCoadmin.hidden = false;
+  flash(coadminNote);
+  await loadProgress();
+});
+
+document.querySelector('#copy-host').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(hostCodeOut.textContent || '');
+    copyNote.textContent = 'Host code copied.';
+  } catch {
+    copyNote.textContent = 'Select the host code and copy it by hand.';
+  }
+});
+
+copyCoadmin.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(coadminCode.textContent || '');
+    coadminNote.textContent = 'Co-parent code copied.';
+  } catch {
+    coadminNote.textContent = 'Select the co-parent code and copy it by hand.';
+  }
 });
 
 function showInvite(inviteToken, trailId) {
   inviteOut.textContent = inviteToken;
   const url = new URL(location.href);
   url.search = `?invite=${encodeURIComponent(inviteToken)}`;
-  url.hash = 'field';
+  url.hash = 'player';
   inviteLink.href = url.pathname + url.search + url.hash;
   inviteLink.textContent = 'Open the field kit with this invite';
   hostResult.hidden = false;
@@ -393,6 +593,8 @@ async function refresh() {
   }
   joinError.textContent = '';
   renderBoard(data);
+  if (hostToken) await loadProgress();
 }
 
 if (playerToken) refresh().catch(() => dropSession());
+if (hostToken) adoptHost(hostToken).catch(() => dropHost('Sign in again with the host code.'));

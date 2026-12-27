@@ -1,11 +1,63 @@
 # Design — GeoPuzzle2
 
-A trail notebook and a brass compass. Warm paper, dark ink, moss, and a stamp-red accent. Talk like a parent hiding a note in the yard.
+A trail notebook and a brass compass. Warm paper, dark ink, moss, and a stamp-red accent. Talk like a parent hiding a note in the yard. The page is one notebook spread: the host plants the trail on the left, the player pockets letters on the right. On a phone the two sheets stack.
 
 ## Principles
-- The word is a secret until it is earned.
-- Kids are nicknames, not accounts.
-- Large targets. Status is a word, not color alone.
-- Reduced motion keeps the result on screen.
+- The word is a secret until it is earned. The host screen never prints the phrase after it is planted. Progress shows nicknames, counts, and pocketed letters, not the folded sentence.
+- Kids are nicknames, not accounts. Adults sign in with a host code. A co-parent gets a different code. Neither code is a password account for a child.
+- Large targets. Status is a word, not color alone: Locked, Open, Solved, Out of misses.
+- Reduced motion keeps the result on screen. The celebration and the ink flash stay visible with animation turned off.
 
-Body text meets WCAG AA on the paper theme and on a night theme. One stylesheet owns the tokens.
+Body text meets WCAG AA on the paper theme and on a night theme. One stylesheet, `web/styles.css`, owns the tokens. Scripts do not set hex colors.
+
+## Aesthetic
+The sheet corners are uneven on purpose (`1.2rem 0.45rem 1rem 0.55rem` on cards, a smaller cousin on roster rows) so the page feels torn from a notebook rather than stamped out of a dashboard. Pins are separated with a dashed rule. The compass mark is a 3.25rem brass dial: north is ink, south is stamp red. Buttons are pills. The secret, once solved, is announced in stamp-red capitals and stays on the page.
+
+Voice is short and domestic. "Plant the trail." "Pocket the letter." "No one has joined this trail yet." Errors say what to do next and live in the page, never in a browser alert.
+
+## Color
+Paper is the default. Night is set with `data-theme="night"` on the root, or by `prefers-color-scheme: dark` when the visitor has not chosen. The theme button reads "Theme: Paper" or "Theme: Night".
+
+| Token | Paper | Night | Use |
+| --- | --- | --- | --- |
+| `--paper` | `#f3ecdf` | `#121812` | Page background, roster row fill |
+| `--ink` | `#1c2416` | `#f6f1e7` | Body text, focus ring, compass north, secondary button border |
+| `--muted` | `#3f4b37` | `#ddd6c8` | Disabled labels |
+| `--moss` | `#1d5a3a` | `#c5e0d1` | Links |
+| `--stamp` | `#8e2f2f` | `#f3c1bb` | Errors, celebration, compass south |
+| `--card` | `#fffaf2` | `#1c261e` | Sheets, inputs, letter keys |
+| `--line` | `#c9b89a` | `#8ea392` | Borders, dashed pin rules |
+| `--fill` | `#1d5a3a` | `#2f6b4a` | Primary buttons |
+| `--on-fill` | `#f8f4ec` | `#f8f4ec` | Primary button label |
+| `--stamp-fill` | `#8e2f2f` | `#8e2f2f` | Ink-flash start |
+| `--on-stamp` | `#fff8f4` | `#fff8f4` | Ink-flash label |
+| `--focus` | `#1c2416` | `#f6f1e7` | 3px outline, 3px offset |
+| `--shadow` | `rgb(28 36 22 / 0.08)` | `rgb(0 0 0 / 0.35)` | Sheet drop shadow |
+
+Primary buttons put `#f8f4ec` on `#1d5a3a` (paper) or `#2f6b4a` (night). Body text is ink on paper or ink on card. The stamp error color is the same hue as the celebration, and the message is a word, so color is never the only signal. `prefers-contrast: more` thickens borders from 2px to 3px.
+
+## Type and spacing
+The face is `"Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif`. Body is `1.125rem` with line-height `1.5`. Headings are 700 weight: h1 `2.1rem`, h2 `1.6rem`, h3 `1.3rem`, celebration `2.6rem` with `0.08em` tracking and uppercase. The notebook is `72rem` wide, padded `1.5rem 1rem 3rem`. Sheets are padded `1.25rem`. Forms stack with `0.9rem` gaps. The two sheets sit in a `1.25rem` grid and become columns at `900px`.
+
+Targets are at least `3rem` tall for inputs and `3.15rem` for buttons. Below `640px` the page padding tightens to `0.75rem` and primary, secondary, and theme buttons go full width. Latitude and longitude pair at `640px`. A pin row becomes letter, latitude, longitude, radius, remove at `800px`. Letter keys use `minmax(2.8rem, 1fr)`.
+
+## Motion
+When the visitor allows motion, a primary button presses down `1px`, a fresh pocket or daily letter runs the `ink` flash for `700ms` (stamp fill back to the card), and the celebration settles from `scale(0.98)` over `400ms`. `prefers-reduced-motion: reduce` sets those animations to none. The solved state, the status word, and the roster counts remain.
+
+## Screens
+**Host (`#host`).** Sign in with a host code, or plant a trail. Planting returns an invite for the kids and a host code for the adult, then signs that browser in. The roster ("Who is on the trail") lists each nickname, the status word, letters pocketed against the quota, misses, and the letters in hand. Counts sit above the list: players, letters pocketed, solved, misses. An empty trail says "No one has joined this trail yet." The co-parent form takes an email and reveals that person's host code on the page, with a copy button. Sign out clears the browser session only. The code still works on the next visit.
+
+**Player (`#player`).** The field kit. Join with the invite and a nickname. Pocket a letter from a typed coordinate or from the phone's location. Take the daily letter for a chosen weekday. Guess only after the notebook is open. The celebration heading "Solved" takes focus when it first appears and is not a modal.
+
+## Components
+- `.sheet` is the notebook card.
+- `.status` is the pill that carries Locked, Open, Solved, or Out of misses.
+- `.alert` is stamp-colored text in `role="alert"`. An empty alert is `display: none`.
+- `.token` is the invite or host code: `1.35rem`, bold, allowed to break anywhere.
+- `.roster` rows reuse paper, line, and the status pill. They introduce no new color.
+- `.slots` are the hangman blanks. A gap has no baseline. A hidden letter is an empty slot with `aria-label="blank"`.
+- `.celebration` is a `4px` stamp border, centered. It is part of the page, not a dialog.
+- The skip link is off-screen until focus, then sits `0.75rem` from the corner on the fill color.
+
+## Feedback
+Every failure is written into the sheet: a bad host code, a trail that did not plant, an invite that did not work, a pin out of reach, a closed weekday, a guess the server refused, a co-parent email the server refused. Nothing calls `alert`, `confirm`, or `prompt`. Copy buttons say "copied" or tell the adult to select the code by hand when the clipboard is blocked.
