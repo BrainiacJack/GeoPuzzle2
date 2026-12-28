@@ -128,7 +128,7 @@
 
       <section class="sheet" id="player" aria-labelledby="field-title">
         <h2 id="field-title">Field kit</h2>
-        <p>Stand inside a pin to pocket a letter. On an open day, take the next letter in the queue. When the notebook opens, guess the word.</p>
+        <p>Open this page on an allowed day and the next daily letter pockets itself. Walk into a pin, or type the spot, and that letter pockets too. When the notebook opens, guess the word.</p>
         <form id="join-form" method="post" action="/api/play/join">
           <label for="invite">Invite
             <input id="invite" name="inviteToken" autocomplete="off" required />
@@ -145,10 +145,16 @@
           <p id="board-status" class="status" role="status"></p>
           <p id="progress"></p>
           <p id="held"></p>
+          <div id="letter-found" class="celebration letter-found" role="status" aria-atomic="true" hidden>
+            <p class="found-letter" id="letter-found-mark"></p>
+            <h3>Letter pocketed</h3>
+            <p id="letter-found-copy"></p>
+          </div>
           <ul id="pin-list"></ul>
 
           <form id="claim-form" method="post" action="/api/play/claim">
             <h3>Pocket a letter</h3>
+            <p>Watch the walk and a pin pockets itself when you enter it. You can still type a spot.</p>
             <div class="pair">
               <label for="here-lat">Latitude
                 <input id="here-lat" name="lat" inputmode="decimal" autocomplete="off" required />
@@ -160,12 +166,15 @@
             <div class="actions">
               <button type="button" class="secondary" id="locate">Use this phone's location</button>
               <button type="submit" class="primary" id="pocket">Pocket the letter</button>
+              <button type="button" class="secondary" id="watch" aria-pressed="false">Watch this walk</button>
             </div>
             <p id="pocket-note" role="status"></p>
+            <p id="watch-note" role="status"></p>
           </form>
 
           <form id="daily-form" method="post" action="/api/play/daily">
             <h3>Daily letter</h3>
+            <p>Opening the page takes today's letter. Pick another trail day only when you are catching up.</p>
             <label for="weekday">Trail day
               <select id="weekday" name="weekday"></select>
             </label>
@@ -175,7 +184,7 @@
 
           <form id="guess-form">
             <h3>Guess the word</h3>
-            <div id="slots" class="slots" aria-hidden="true"></div>
+            <div id="slots" class="slots" role="group" aria-hidden="true"></div>
             <fieldset id="guess-box" disabled>
               <legend>Choose a letter</legend>
               <div class="letters" id="letters"></div>

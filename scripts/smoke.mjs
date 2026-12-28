@@ -225,6 +225,51 @@ try {
     console.log('host progress solved');
   }
 
+  const walker = await call('POST', '/api/play/join', { inviteToken: created.body.inviteToken, nickname: 'Walker' });
+  const walkerToken = walker.body?.playerToken;
+  if (walker.status !== 201 || !walkerToken) {
+    fail('A second player must be able to join the same invite. Got ' + walker.raw);
+  }
+  const openAnon = await call('POST', '/api/play/open', { weekday: 2 });
+  if (openAnon.status !== 401) {
+    fail('Opening without a player token must return 401. Got ' + openAnon.status + ' ' + openAnon.raw);
+  }
+  const closedOpen = await call('POST', '/api/play/open', { weekday: 0 }, walkerToken);
+  if (closedOpen.status !== 200 || closedOpen.body?.opened !== true || closedOpen.body?.daily?.granted !== false || closedOpen.body?.board?.pickups !== 0 || closedOpen.body?.board?.unlocked !== false) {
+    fail('Opening on a closed weekday must stay 200 and grant nothing. Got ' + closedOpen.status + ' ' + closedOpen.raw);
+  }
+  if ((closedOpen.raw || '').toUpperCase().includes(phrase)) {
+    fail('Opening a locked trail leaked the phrase.');
+  }
+  const opened = await call('POST', '/api/play/open', { weekday: 2 }, walkerToken);
+  const openedPins = opened.body?.board?.pins || [];
+  if (opened.status !== 200 || opened.body?.daily?.granted !== true || opened.body?.daily?.letter !== 'R' || opened.body?.board?.pickups !== 1 || opened.body?.board?.unlocked !== false) {
+    fail('Opening on Tuesday must grant the queued letter R without unlocking. Got ' + opened.status + ' ' + opened.raw);
+  }
+  if (openedPins.some((pin) => pin.claimed) || (opened.raw || '').toUpperCase().includes(phrase)) {
+    fail('Opening the trail must not claim a pin or reveal the phrase. Got ' + opened.raw);
+  } else {
+    console.log('trail opened');
+  }
+  const openedAgain = await call('POST', '/api/play/open', { weekday: 2 }, walkerToken);
+  if (openedAgain.status !== 200 || openedAgain.body?.daily?.granted !== false || openedAgain.body?.board?.pickups !== 1) {
+    fail('Opening again on Tuesday must not grant a second letter. Got ' + openedAgain.status + ' ' + openedAgain.raw);
+  }
+  const catchUp = await call('POST', '/api/play/daily', { weekday: 2 }, walkerToken);
+  if (catchUp.status !== 422) {
+    fail('The catch-up route must not pay a weekday that opening already paid. Got ' + catchUp.status + ' ' + catchUp.raw);
+  }
+  const walkerFar = await call('POST', '/api/play/claim', { lat: 0, lng: 0 }, walkerToken);
+  if (walkerFar.status !== 422 || walkerFar.body?.claimed !== false) {
+    fail('Opening the trail must leave a far pin unclaimed. Got ' + walkerFar.status + ' ' + walkerFar.raw);
+  }
+  const walkerNear = await call('POST', '/api/play/claim', { lat: 40, lng: -74 }, walkerToken);
+  if (walkerNear.status !== 200 || walkerNear.body?.claimed !== true || walkerNear.body?.letter !== 'B') {
+    fail('Entering the first pin after opening must still pocket B. Got ' + walkerNear.raw);
+  } else {
+    console.log('pin entered');
+  }
+
 } catch (err) {
   fail(err instanceof Error ? err.stack || err.message : String(err));
   if (serverLog.trim()) console.error(serverLog.slice(-2000));

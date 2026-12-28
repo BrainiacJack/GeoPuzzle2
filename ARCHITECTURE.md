@@ -33,10 +33,11 @@ Adults use `x-host-token`. Players use `x-player-token`. The headers are not int
 | `POST /api/play/join` | Invite | `201 { playerToken }`. A nickname is required, at most 40 characters. |
 | `GET /api/play/board` | Player | Locked until pickups reach `letterQuota`. Slots and the phrase text stay off the JSON until then. |
 | `POST /api/play/claim` | Player | `200 { claimed: true, letter }` when haversine distance to an unclaimed pin is `<= radiusM`. Otherwise `422 { claimed: false }`. The nearest open pin wins. |
-| `POST /api/play/daily` | Player | `200 { letter }` for the next queued letter when `weekday` is allowed and this player has not taken that weekday. Otherwise `422`. |
+| `POST /api/play/daily` | Player | `200 { letter }` for the next queued letter when `weekday` is allowed and this player has not taken that weekday. Otherwise `422`. This is the catch-up route. |
+| `POST /api/play/open` | Player | `200 { opened: true, daily, board }`. Same queue as daily. An allowed weekday that has not been taken grants `{ granted: true, letter }` and counts as one pickup. A closed day, a repeat day, an empty queue, or a non-integer weekday stays `200` with `{ granted: false, reason }` and changes nothing. Opening never claims a pin. The board is the same snapshot as `GET /api/play/board`, so the phrase stays off it until the quota is met. Missing player token is `401`. |
 | `POST /api/play/guess` | Player | Only after unlock. A letter in the phrase fills it. Any other new letter increments `misses`. `solved` is true when every letter of the phrase is collected or guessed. |
 
-Distance uses a mean Earth radius of `6371000` meters. Weekdays are `0` (Sunday) through `6` (Saturday), supplied by the client so the smoke test can choose Tuesday without waiting for the calendar. Each player has their own daily cursor. Claiming a pin and taking a daily letter each add one pickup, even when the letter repeats.
+Distance uses a mean Earth radius of `6371000` meters, from `shared/haversine.mjs`. The server and the field kit import that same function. Weekdays are `0` (Sunday) through `6` (Saturday), supplied by the client so the smoke test can choose Tuesday without waiting for the calendar. The field kit sends the phone's local weekday when the page opens, and sends the chosen trail day only from the catch-up control. Each player has their own daily cursor. `grantDaily` is the only writer of that cursor, so opening the trail and the catch-up route cannot both pay the same weekday. Claiming a pin and taking a daily letter each add one pickup, even when the letter repeats. Opening does not look at coordinates and does not mark a pin claimed.
 
 Progress rows reuse that same status function: Locked, Open, Solved, Out of misses. Counts are players, pickups, solves, and misses. Co-parent emails are stored lowercased. Their token is returned once, at creation, and is not repeated on the progress list.
 
@@ -45,5 +46,9 @@ Progress rows reuse that same status function: Locked, Open, Solved, Out of miss
 
 The player section is `#player`. The host section is `#host`. Invite links use the `#player` fragment.
 
+After a join, and again when the page becomes visible, the field kit calls `POST /api/play/open` with `new Date().getDay()`. A granted letter is written into `#letter-found` and left on the page. A refusal is quiet, because a closed day is a normal open. The catch-up form still calls `POST /api/play/daily` for a weekday the player picks.
+
+`Watch this walk` starts `navigator.geolocation.watchPosition`. Each fix is measured with the shared haversine helper against the last board. Only an unclaimed pin whose distance is `<= radiusM` is posted to `POST /api/play/claim`. The server still decides. A fix outside every pin does not call the claim route. The nearest pin wins, and a second pin that also contains the same fix is claimed on the following pass. Stopping the watch, or losing the player token, calls `clearWatch`. There is no background registration. Closing the page stops the watch.
+
 ## What this process does not do
-It does not send email, charge a card, register a geofence with a phone operating system, or open a Google account. Android and iOS clients are out of scope. A restart forgets every trail. The bind address is loopback, so a laptop demo is not a public host.
+It does not send email, charge a card, register a geofence with a phone operating system, or open a Google account. A letter is pocketed from a pin only while this page is open and watching, or when the player types a coordinate. Android and iOS clients are out of scope. A restart forgets every trail. The bind address is loopback, so a laptop demo is not a public host.

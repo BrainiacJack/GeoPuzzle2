@@ -46,6 +46,11 @@ const hereLng = document.querySelector('#here-lng');
 const locateButton = document.querySelector('#locate');
 const pocketButton = document.querySelector('#pocket');
 const pocketNote = document.querySelector('#pocket-note');
+const watchButton = document.querySelector('#watch');
+const watchNote = document.querySelector('#watch-note');
+const letterFound = document.querySelector('#letter-found');
+const letterFoundMark = document.querySelector('#letter-found-mark');
+const letterFoundCopy = document.querySelector('#letter-found-copy');
 const dailyForm = document.querySelector('#daily-form');
 const weekdaySelect = document.querySelector('#weekday');
 const dailyButton = document.querySelector('#take-daily');
@@ -63,6 +68,10 @@ let nickname = sessionStorage.getItem('gp2-name') || '';
 let hostToken = sessionStorage.getItem('gp2-host-token') || '';
 let hostRole = sessionStorage.getItem('gp2-host-role') || '';
 let here = null;
+let latestBoard = null;
+let watchId = null;
+let claimInFlight = false;
+let openInFlight = false;
 
 function api(method, pathname, body, token, hostToken) {
   return fetch(pathname, {
@@ -427,7 +436,95 @@ joinForm.addEventListener('submit', async (event) => {
   sessionStorage.setItem('gp2-invite', inviteInput.value.trim());
   sessionStorage.setItem('gp2-name', nickname);
   await refresh();
+  await openTrail();
 });
+
+function rememberHere(lat, lng) {
+  here = { lat, lng };
+  hereLat.value = String(lat);
+  hereLng.value = String(lng);
+  if (latestBoard) renderBoard(latestBoard);
+}
+
+function showLetterFound(letter, sentence) {
+  letterFoundMark.textContent = letter;
+  letterFoundCopy.textContent = sentence;
+  letterFound.hidden = false;
+  flash(letterFound);
+}
+
+function stopWatch() {
+  if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  watchButton.setAttribute('aria-pressed', 'false');
+  watchButton.textContent = 'Watch this walk';
+}
+
+function startWatch() {
+  if (!navigator.geolocation) {
+    watchNote.textContent = 'This browser has no location service. Type the latitude and longitude.';
+    return;
+  }
+  if (watchId !== null) {
+    stopWatch();
+    watchNote.textContent = 'Stopped watching this walk.';
+    return;
+  }
+  watchButton.setAttribute('aria-pressed', 'true');
+  watchButton.textContent = 'Stop watching';
+  watchNote.textContent = 'Watching this walk. A pin pockets itself when you enter it.';
+  watchId = navigator.geolocation.watchPosition((position) => {
+    rememberHere(position.coords.latitude, position.coords.longitude);
+    pocketIfInside().catch(() => {});
+  }, () => {
+    stopWatch();
+    watchNote.textContent = 'Location was blocked. Type the latitude and longitude.';
+  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 });
+}
+
+async function pocketIfInside(options = {}) {
+  if (!playerToken || !here || claimInFlight || watchId === null || !latestBoard) return;
+  let best = null;
+  let bestDistance = Infinity;
+  for (const pin of latestBoard.pins || []) {
+    if (pin.claimed) continue;
+    if (!Number.isFinite(pin.lat) || !Number.isFinite(pin.lng) || !Number.isFinite(pin.radiusM)) continue;
+    const distance = haversineMeters(here.lat, here.lng, pin.lat, pin.lng);
+    if (distance <= pin.radiusM && distance < bestDistance) {
+      best = pin;
+      bestDistance = distance;
+    }
+  }
+  if (!best) {
+    if (!options.quietIfEmpty) {
+      watchNote.textContent = 'Watching this walk. No open pin is within reach.';
+    }
+    return;
+  }
+  claimInFlight = true;
+  let followUp = false;
+  try {
+    const { status, data } = await api('POST', '/api/play/claim', { lat: here.lat, lng: here.lng }, playerToken);
+    if (status === 401) {
+      dropSession();
+      return;
+    }
+    if (status === 200 && data?.claimed) {
+      const sentence = `You walked into a pin. The letter is ${data.letter}.`;
+      watchNote.textContent = sentence;
+      pocketNote.textContent = sentence;
+      showLetterFound(data.letter, sentence);
+      await refresh();
+      const stillOpen = (latestBoard?.pins || []).some((pin) => pin.id === best.id && !pin.claimed);
+      followUp = !stillOpen && watchId !== null;
+    } else if (watchId !== null) {
+      watchNote.textContent = data?.reason || 'Watching this walk. No open pin is within reach.';
+    }
+  } finally {
+    claimInFlight = false;
+  }
+  if (followUp) await pocketIfInside({ quietIfEmpty: true });
+}
 
 locateButton.addEventListener('click', () => {
   if (!navigator.geolocation) {
@@ -436,17 +533,18 @@ locateButton.addEventListener('click', () => {
   }
   setBusy(locateButton, true, 'Finding you');
   navigator.geolocation.getCurrentPosition((position) => {
-    here = { lat: position.coords.latitude, lng: position.coords.longitude };
-    hereLat.value = String(here.lat);
-    hereLng.value = String(here.lng);
+    rememberHere(position.coords.latitude, position.coords.longitude);
     setBusy(locateButton, false, "Use this phone's location");
-    pocketNote.textContent = 'Location filled in. Pocket the letter if you are standing on a pin.';
-    refresh().catch(() => {});
+    pocketNote.textContent = watchId === null
+      ? 'Location filled in. Pocket the letter if you are standing on a pin.'
+      : 'Location filled in. The walk is still being watched.';
   }, () => {
     setBusy(locateButton, false, "Use this phone's location");
     pocketNote.textContent = 'Location was blocked. Type the latitude and longitude.';
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 });
 });
+
+watchButton.addEventListener('click', startWatch);
 
 claimForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -456,13 +554,15 @@ claimForm.addEventListener('submit', async (event) => {
     pocketNote.textContent = 'Enter a latitude and a longitude.';
     return;
   }
-  here = { lat, lng };
+  rememberHere(lat, lng);
   setBusy(pocketButton, true, 'Checking the spot');
   const { status, data } = await api('POST', '/api/play/claim', { lat, lng }, playerToken);
   setBusy(pocketButton, false, 'Pocket the letter');
   if (status === 401) return dropSession();
   if (status === 200 && data?.claimed) {
-    pocketNote.textContent = `Pocketed the letter ${data.letter}.`;
+    const sentence = `Pocketed the letter ${data.letter}.`;
+    pocketNote.textContent = sentence;
+    showLetterFound(data.letter, sentence);
     flash(pocketNote);
   } else {
     pocketNote.textContent = data?.reason || 'No open pin is within reach.';
@@ -477,7 +577,9 @@ dailyForm.addEventListener('submit', async (event) => {
   setBusy(dailyButton, false, 'Take the daily letter');
   if (status === 401) return dropSession();
   if (status === 200 && data?.letter) {
-    dailyNote.textContent = `Today's letter is ${data.letter}.`;
+    const sentence = `Today's letter is ${data.letter}.`;
+    dailyNote.textContent = sentence;
+    showLetterFound(data.letter, sentence);
     flash(dailyNote);
   } else {
     dailyNote.textContent = data?.reason || 'No daily letter on that day.';
@@ -498,13 +600,17 @@ lettersRoot.addEventListener('click', async (event) => {
 });
 
 function dropSession() {
+  stopWatch();
+  claimInFlight = false;
   playerToken = '';
+  latestBoard = null;
   sessionStorage.removeItem('gp2-token');
   kit.hidden = true;
   joinError.textContent = 'That session is gone. Join again with the invite.';
 }
 
 function renderBoard(board) {
+  latestBoard = board;
   kit.hidden = false;
   hello.textContent = nickname ? `Hello, ${nickname}.` : 'Hello.';
   boardStatus.textContent = board.status || (board.unlocked ? 'Open' : 'Locked');
@@ -588,5 +694,32 @@ async function refresh() {
   if (hostToken) await loadProgress();
 }
 
-if (playerToken) refresh().catch(() => dropSession());
+async function openTrail() {
+  if (!playerToken || openInFlight) return;
+  openInFlight = true;
+  try {
+    const { status, data } = await api('POST', '/api/play/open', { weekday: new Date().getDay() }, playerToken);
+    if (status === 401) return dropSession();
+    if (status !== 200 || !data?.board) return;
+    if (data.daily?.granted && data.daily.letter) {
+      const sentence = `You opened the trail. Today's letter is ${data.daily.letter}.`;
+      dailyNote.textContent = sentence;
+      showLetterFound(data.daily.letter, sentence);
+    }
+    renderBoard(data.board);
+    if (data.daily?.granted && hostToken) await loadProgress();
+  } finally {
+    openInFlight = false;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && playerToken) {
+    openTrail().catch(() => {});
+  }
+});
+
+if (playerToken) {
+  refresh().then(() => openTrail()).catch(() => dropSession());
+}
 if (hostToken) adoptHost(hostToken).catch(() => dropHost('Sign in again with the host code.'));
