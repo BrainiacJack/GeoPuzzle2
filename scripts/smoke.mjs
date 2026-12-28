@@ -20,9 +20,14 @@ function freePort() {
   });
 }
 
+let failed = false;
+
 function fail(message) {
   console.error(message);
-  throw new Error(message);
+  failed = true;
+  const error = new Error(message);
+  error.smoke = true;
+  throw error;
 }
 
 async function waitForHealth(port) {
@@ -61,6 +66,7 @@ const child = spawn(process.execPath, ['server/src/server.mjs'], {
 let serverLog = '';
 child.stdout.on('data', (chunk) => { serverLog += chunk.toString(); });
 child.stderr.on('data', (chunk) => { serverLog += chunk.toString(); });
+child.on('error', (err) => { serverLog += err.message + '\n'; });
 
 try {
   const healthRes = await waitForHealth(port);
@@ -271,9 +277,26 @@ try {
   }
 
 } catch (err) {
-  fail(err instanceof Error ? err.stack || err.message : String(err));
+  failed = true;
+  if (!err || !err.smoke) {
+    console.error(err instanceof Error ? err.stack || err.message : String(err));
+  }
   if (serverLog.trim()) console.error(serverLog.slice(-2000));
 } finally {
-  if (!child.killed) child.kill('SIGTERM');
+  const exited = new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve();
+      return;
+    }
+    child.once('exit', () => resolve());
+    setTimeout(resolve, 2000);
+  });
+  try {
+    if (child.exitCode === null && !child.killed) child.kill('SIGTERM');
+  } catch {
+    // The child already left.
+  }
+  await exited;
 }
-if (process.exitCode) process.exit(process.exitCode);
+
+process.exit(failed ? 1 : 0);

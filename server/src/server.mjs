@@ -662,4 +662,12 @@ server.on('error', (err) => {
   process.exit(1);
 });
 
+// Smoke sends SIGTERM when the assertions finish. Close the port, then leave.
+function shutdown() {
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 500).unref();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+
 server.listen(port, '127.0.0.1');
