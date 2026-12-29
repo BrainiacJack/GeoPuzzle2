@@ -276,6 +276,29 @@ try {
     console.log('pin entered');
   }
 
+  const back = await call('POST', '/api/play/join', { inviteToken: created.body.inviteToken, nickname: 'kid' });
+  if (back.status !== 200 || back.body?.returning !== true || back.body?.playerToken !== token || back.body?.nickname !== 'Kid') {
+    fail('The same invite and nickname must return the same player. Got ' + back.status + ' ' + back.raw);
+  }
+  if ((back.raw || '').toUpperCase().includes(phrase)) {
+    fail('Coming back leaked the phrase.');
+  }
+  const backBoard = await call('GET', '/api/play/board', undefined, back.body.playerToken);
+  if (backBoard.status !== 200 || backBoard.body?.solved !== true || !(backBoard.body?.pickups >= 3)) {
+    fail('Coming back must keep the solved board. Got ' + backBoard.raw);
+  }
+  const rosterAfter = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(created.body.trailId), undefined, undefined, hostToken);
+  const kidRows = (rosterAfter.body?.players || []).filter((player) => String(player.nickname).toLowerCase() === 'kid');
+  if (rosterAfter.status !== 200 || rosterAfter.body?.players?.length !== 2 || kidRows.length !== 1 || kidRows[0]?.solved !== true) {
+    fail('Coming back must not add a second player. Got ' + rosterAfter.status + ' ' + rosterAfter.raw);
+  }
+  const pip = await call('POST', '/api/play/join', { inviteToken: created.body.inviteToken, nickname: 'Pip' });
+  if (pip.status !== 201 || !pip.body?.playerToken || pip.body.playerToken === token || pip.body?.returning === true) {
+    fail('A new nickname must still join as a new player. Got ' + pip.status + ' ' + pip.raw);
+  } else {
+    console.log('player returned');
+  }
+
 } catch (err) {
   failed = true;
   if (!err || !err.smoke) {

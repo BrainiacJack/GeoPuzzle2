@@ -21,3 +21,5 @@ Planting a trail returns an invite for players and a host code for the adult. Se
 ## Players
 
 Opening the field kit calls `POST /api/play/open` with the phone's weekday and `x-player-token`. An allowed weekday grants the next queued letter once. A closed weekday returns 200 and grants nothing. The same queue serves `POST /api/play/daily`, so a weekday cannot be collected twice. Walking into a pin still uses `POST /api/play/claim`. Neither response includes the phrase before the letter quota is met.
+
+`POST /api/play/join` with an invite and a nickname that is already on that trail returns `200 { playerToken, returning: true, nickname }` and the original token. `nickname` is the spelling from the first join. Letters already pocketed stay pocketed. A new nickname still returns `201`.

@@ -410,16 +410,33 @@ async function createTrail(req, res) {
   sendJson(res, 201, { trailId, inviteToken, hostToken });
 }
 
+function nicknameKey(value) {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function findPlayerByNickname(trailId, nickname) {
+  const key = nicknameKey(nickname);
+  for (const player of players.values()) {
+    if (player.trailId === trailId && nicknameKey(player.nickname) === key) return player;
+  }
+  return undefined;
+}
+
 async function joinTrail(req, res) {
   const body = await readJson(req);
   const inviteToken = typeof body.inviteToken === 'string' ? body.inviteToken.trim() : '';
-  const nickname = typeof body.nickname === 'string' ? body.nickname.trim() : '';
+  const nickname = typeof body.nickname === 'string' ? body.nickname.trim().replace(/\s+/g, ' ') : '';
   const trailId = invites.get(inviteToken);
   if (!trailId || !trails.has(trailId)) {
     return sendJson(res, 404, { error: 'That invite does not match a trail.' });
   }
   if (!nickname || nickname.length > 40) {
     return sendJson(res, 400, { error: 'Use a nickname of 40 characters or fewer.' });
+  }
+  // The invite is the account. The same nickname on that invite is the same player.
+  const returning = findPlayerByNickname(trailId, nickname);
+  if (returning) {
+    return sendJson(res, 200, { playerToken: returning.token, returning: true, nickname: returning.nickname });
   }
   const playerToken = mintId();
   players.set(playerToken, {
