@@ -122,6 +122,15 @@ function normalizePhrase(phrase) {
   return phrase.trim().replace(/\s+/g, ' ').toUpperCase();
 }
 
+// The prize is a note the host plants, not a payment. Blank is allowed.
+function parsePrize(value) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') return { error: 'The prize must be words.' };
+  const prize = value.trim().replace(/\s+/g, ' ');
+  if (prize.length > 120) return { error: 'Keep the prize to 120 characters.' };
+  return prize;
+}
+
 function normalizeLetter(value) {
   if (typeof value !== 'string') return '';
   const text = value.trim().toUpperCase();
@@ -162,6 +171,8 @@ function parseTrail(body) {
     return { error: 'The secret needs at least one letter.' };
   }
   if (phrase.length > 80) return { error: 'Keep the secret to 80 characters.' };
+  const prize = parsePrize(body.prize);
+  if (typeof prize !== 'string') return prize;
 
   const { letterQuota, missLimit } = body;
   if (typeof letterQuota !== 'number' || !Number.isInteger(letterQuota) || letterQuota < 1 || letterQuota > 100) {
@@ -218,7 +229,7 @@ function parseTrail(body) {
     dailyQueue.push(letter);
   }
 
-  return { phrase, letterQuota, missLimit, pins, weekdays, dailyQueue };
+  return { phrase, prize, letterQuota, missLimit, pins, weekdays, dailyQueue };
 }
 
 function trailStatus(trail, player) {
@@ -267,6 +278,8 @@ function snapshot(trail, player) {
       return { kind: 'gap', revealed: true, ch };
     });
   }
+  // Unlocking the notebook is not enough. The prize stays off the JSON until the phrase is solved.
+  if (solved && trail.prize) body.prize = trail.prize;
   return body;
 }
 
@@ -391,6 +404,7 @@ async function createTrail(req, res) {
   trails.set(trailId, {
     id: trailId,
     phrase: parsed.phrase,
+    prize: parsed.prize,
     letterQuota: parsed.letterQuota,
     missLimit: parsed.missLimit,
     pins: parsed.pins,

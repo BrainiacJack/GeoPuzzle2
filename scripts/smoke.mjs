@@ -30,6 +30,10 @@ function fail(message) {
   throw error;
 }
 
+function containsSecret(raw, secret) {
+  return String(raw || '').toLowerCase().includes(String(secret).toLowerCase());
+}
+
 async function waitForHealth(port) {
   const deadline = Date.now() + 8000;
   let last = 'not up';
@@ -105,8 +109,34 @@ try {
   }
 
   const phrase = 'BARN';
+  const prize = 'Ice cream';
+  const badPrize = await call('POST', '/api/admin/trails', {
+    phrase,
+    prize: 4,
+    letterQuota: 1,
+    missLimit: 6,
+    pins: [],
+    weekdays: [],
+    dailyQueue: [],
+  });
+  if (badPrize.status !== 400 || containsSecret(badPrize.raw, phrase)) {
+    fail('A prize must be words, and the error must not include the phrase. Got ' + badPrize.status + ' ' + badPrize.raw);
+  }
+  const longPrize = await call('POST', '/api/admin/trails', {
+    phrase,
+    prize: 'x'.repeat(121),
+    letterQuota: 1,
+    missLimit: 6,
+    pins: [],
+    weekdays: [],
+    dailyQueue: [],
+  });
+  if (longPrize.status !== 400) {
+    fail('A prize longer than 120 characters must return 400. Got ' + longPrize.status + ' ' + longPrize.raw);
+  }
   const created = await call('POST', '/api/admin/trails', {
     phrase,
+    prize,
     letterQuota: 3,
     missLimit: 6,
     pins: [
@@ -120,10 +150,10 @@ try {
   if (created.status !== 201 || !created.body?.trailId || !created.body?.inviteToken) {
     fail('POST /api/admin/trails must return 201 { trailId, inviteToken } but returned ' + created.status + ' ' + createdRaw);
   }
-  if (createdRaw.toUpperCase().includes(phrase)) {
-    fail('Creating a trail leaked the phrase in the response.');
+  if (createdRaw.toUpperCase().includes(phrase) || containsSecret(createdRaw, prize)) {
+    fail('Creating a trail leaked the phrase or the prize in the response.');
   } else {
-    console.log('trail created without leaking the phrase');
+    console.log('trail created without leaking the phrase or the prize');
   }
   const hostToken = created.body.hostToken;
   if (!hostToken) {
@@ -132,6 +162,9 @@ try {
   const session = await call('GET', '/api/admin/session', undefined, undefined, hostToken);
   if (session.status !== 200 || session.body?.trailId !== created.body.trailId || session.body?.role !== 'owner') {
     fail('GET /api/admin/session must identify the host. Got ' + session.status + ' ' + session.raw);
+  }
+  if (containsSecret(session.raw, prize) || containsSecret(session.raw, phrase)) {
+    fail('The host session leaked the prize or the phrase.');
   }
   const noAuth = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(created.body.trailId));
   if (noAuth.status !== 401) {
@@ -149,8 +182,8 @@ try {
   if (early.status !== 200 || early.body?.players?.length !== 1 || kid?.nickname !== 'Kid' || kid?.status !== 'Locked' || kid?.unlocked !== false || kid?.pickups !== 0) {
     fail('Host progress must list the new player as locked. Got ' + early.status + ' ' + early.raw);
   }
-  if ((early.raw || '').toUpperCase().includes(phrase) || early.body?.counts?.players !== 1) {
-    fail('Progress leaked the phrase or the player count. Got ' + early.raw);
+  if ((early.raw || '').toUpperCase().includes(phrase) || containsSecret(early.raw, prize) || early.body?.counts?.players !== 1) {
+    fail('Progress leaked the phrase, the prize, or the player count. Got ' + early.raw);
   } else {
     console.log('host progress locked');
   }
@@ -162,19 +195,19 @@ try {
   if (coadmin.status !== 201 || !coadmin.body?.coAdminId || !coadmin.body?.coAdminToken) {
     fail('POST /api/admin/co-admins must return 201 { coAdminId, coAdminToken }. Got ' + coadmin.status + ' ' + coadmin.raw);
   }
-  if ((coadmin.raw || '').toUpperCase().includes(phrase)) {
-    fail('The co-parent response leaked the phrase.');
+  if ((coadmin.raw || '').toUpperCase().includes(phrase) || containsSecret(coadmin.raw, prize)) {
+    fail('The co-parent response leaked the phrase or the prize.');
   }
   const asCo = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(created.body.trailId), undefined, undefined, coadmin.body.coAdminToken);
-  if (asCo.status !== 200 || asCo.body?.players?.length !== 1 || asCo.body?.coAdmins?.[0]?.email !== 'co-parent@example.com') {
-    fail('A co-parent host code must see the same progress. Got ' + asCo.status + ' ' + asCo.raw);
+  if (asCo.status !== 200 || asCo.body?.players?.length !== 1 || asCo.body?.coAdmins?.[0]?.email !== 'co-parent@example.com' || containsSecret(asCo.raw, prize)) {
+    fail('A co-parent host code must see the same progress and not the prize. Got ' + asCo.status + ' ' + asCo.raw);
   } else {
     console.log('co-parent signed in');
   }
 
   const locked = await call('GET', '/api/play/board', undefined, token);
-  if (locked.status !== 200 || locked.body?.unlocked !== false || (locked.raw || '').toUpperCase().includes(phrase)) {
-    fail('Board must stay locked and hide the phrase before the quota. Got ' + locked.raw);
+  if (locked.status !== 200 || locked.body?.unlocked !== false || locked.body?.prize !== undefined || (locked.raw || '').toUpperCase().includes(phrase) || containsSecret(locked.raw, prize)) {
+    fail('Board must stay locked and hide the phrase and the prize before the quota. Got ' + locked.raw);
   } else {
     console.log('board locked');
   }
@@ -185,8 +218,8 @@ try {
   }
 
   const nearB = await call('POST', '/api/play/claim', { lat: 40, lng: -74 }, token);
-  if (nearB.status !== 200 || nearB.body?.claimed !== true || nearB.body?.letter !== 'B') {
-    fail('Claiming the first pin must return 200 { claimed: true, letter: "B" }. Got ' + nearB.raw);
+  if (nearB.status !== 200 || nearB.body?.claimed !== true || nearB.body?.letter !== 'B' || containsSecret(nearB.raw, prize)) {
+    fail('Claiming the first pin must return 200 { claimed: true, letter: "B" } and hide the prize. Got ' + nearB.raw);
   }
   const nearA = await call('POST', '/api/play/claim', { lat: 40.002, lng: -74 }, token);
   if (nearA.status !== 200 || nearA.body?.claimed !== true || nearA.body?.letter !== 'A') {
@@ -198,8 +231,8 @@ try {
     fail('A daily letter on a closed weekday must return 422. Got ' + badDay.status + ' ' + badDay.raw);
   }
   const daily = await call('POST', '/api/play/daily', { weekday: 2 }, token);
-  if (daily.status !== 200 || daily.body?.letter !== 'R') {
-    fail('Tuesday daily letter must return 200 { letter: "R" }. Got ' + daily.raw);
+  if (daily.status !== 200 || daily.body?.letter !== 'R' || containsSecret(daily.raw, prize)) {
+    fail('Tuesday daily letter must return 200 { letter: "R" } and hide the prize. Got ' + daily.raw);
   }
 
   const open = await call('GET', '/api/play/board', undefined, token);
@@ -208,15 +241,21 @@ try {
   }
   const earlyGuess = open.body?.solved === true;
   if (earlyGuess) fail('The board must not be solved before the missing letter is guessed.');
+  if (open.body?.prize !== undefined || containsSecret(open.raw, prize)) {
+    fail('The prize must stay hidden until the phrase is solved. Got ' + open.raw);
+  }
 
   const wrong = await call('POST', '/api/play/guess', { letter: 'Z' }, token);
-  if (wrong.status !== 200 || !(Number(wrong.body?.misses) >= 1)) {
-    fail('A wrong guess must return 200 and increment misses. Got ' + wrong.raw);
+  if (wrong.status !== 200 || !(Number(wrong.body?.misses) >= 1) || containsSecret(wrong.raw, prize)) {
+    fail('A wrong guess must return 200, increment misses, and hide the prize. Got ' + wrong.raw);
   }
   const solved = await call('POST', '/api/play/guess', { letter: 'N' }, token);
   const board = await call('GET', '/api/play/board', undefined, token);
   if (solved.body?.solved !== true && board.body?.solved !== true) {
     fail('Guessing the last letter N must solve BARN. Got guess ' + solved.raw + ' board ' + board.raw);
+  }
+  if (board.body?.prize !== prize || containsSecret(solved.raw, prize)) {
+    fail('Solving must reveal the prize on the board only. Got guess ' + solved.raw + ' board ' + board.raw);
   } else {
     console.log('solved');
   }
@@ -225,8 +264,8 @@ try {
   if (done.status !== 200 || solvedKid?.solved !== true || solvedKid?.status !== 'Solved' || !(done.body?.counts?.solves >= 1)) {
     fail('Host progress must show the solved player. Got ' + done.status + ' ' + done.raw);
   }
-  if ((done.raw || '').toUpperCase().includes(phrase)) {
-    fail('Solved progress leaked the phrase.');
+  if ((done.raw || '').toUpperCase().includes(phrase) || containsSecret(done.raw, prize)) {
+    fail('Solved progress leaked the phrase or the prize.');
   } else {
     console.log('host progress solved');
   }
@@ -244,16 +283,16 @@ try {
   if (closedOpen.status !== 200 || closedOpen.body?.opened !== true || closedOpen.body?.daily?.granted !== false || closedOpen.body?.board?.pickups !== 0 || closedOpen.body?.board?.unlocked !== false) {
     fail('Opening on a closed weekday must stay 200 and grant nothing. Got ' + closedOpen.status + ' ' + closedOpen.raw);
   }
-  if ((closedOpen.raw || '').toUpperCase().includes(phrase)) {
-    fail('Opening a locked trail leaked the phrase.');
+  if ((closedOpen.raw || '').toUpperCase().includes(phrase) || containsSecret(closedOpen.raw, prize)) {
+    fail('Opening a locked trail leaked the phrase or the prize.');
   }
   const opened = await call('POST', '/api/play/open', { weekday: 2 }, walkerToken);
   const openedPins = opened.body?.board?.pins || [];
   if (opened.status !== 200 || opened.body?.daily?.granted !== true || opened.body?.daily?.letter !== 'R' || opened.body?.board?.pickups !== 1 || opened.body?.board?.unlocked !== false) {
     fail('Opening on Tuesday must grant the queued letter R without unlocking. Got ' + opened.status + ' ' + opened.raw);
   }
-  if (openedPins.some((pin) => pin.claimed) || (opened.raw || '').toUpperCase().includes(phrase)) {
-    fail('Opening the trail must not claim a pin or reveal the phrase. Got ' + opened.raw);
+  if (openedPins.some((pin) => pin.claimed) || (opened.raw || '').toUpperCase().includes(phrase) || containsSecret(opened.raw, prize) || opened.body?.board?.prize !== undefined) {
+    fail('Opening the trail must not claim a pin or reveal the phrase or the prize. Got ' + opened.raw);
   } else {
     console.log('trail opened');
   }
@@ -280,23 +319,41 @@ try {
   if (back.status !== 200 || back.body?.returning !== true || back.body?.playerToken !== token || back.body?.nickname !== 'Kid') {
     fail('The same invite and nickname must return the same player. Got ' + back.status + ' ' + back.raw);
   }
-  if ((back.raw || '').toUpperCase().includes(phrase)) {
-    fail('Coming back leaked the phrase.');
+  if ((back.raw || '').toUpperCase().includes(phrase) || containsSecret(back.raw, prize)) {
+    fail('Coming back leaked the phrase or the prize.');
   }
   const backBoard = await call('GET', '/api/play/board', undefined, back.body.playerToken);
-  if (backBoard.status !== 200 || backBoard.body?.solved !== true || !(backBoard.body?.pickups >= 3)) {
-    fail('Coming back must keep the solved board. Got ' + backBoard.raw);
+  if (backBoard.status !== 200 || backBoard.body?.solved !== true || backBoard.body?.prize !== prize || !(backBoard.body?.pickups >= 3)) {
+    fail('Coming back must keep the solved board and the prize. Got ' + backBoard.raw);
   }
   const rosterAfter = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(created.body.trailId), undefined, undefined, hostToken);
   const kidRows = (rosterAfter.body?.players || []).filter((player) => String(player.nickname).toLowerCase() === 'kid');
-  if (rosterAfter.status !== 200 || rosterAfter.body?.players?.length !== 2 || kidRows.length !== 1 || kidRows[0]?.solved !== true) {
-    fail('Coming back must not add a second player. Got ' + rosterAfter.status + ' ' + rosterAfter.raw);
+  if (rosterAfter.status !== 200 || rosterAfter.body?.players?.length !== 2 || kidRows.length !== 1 || kidRows[0]?.solved !== true || containsSecret(rosterAfter.raw, prize)) {
+    fail('Coming back must not add a second player or reveal the prize. Got ' + rosterAfter.status + ' ' + rosterAfter.raw);
   }
   const pip = await call('POST', '/api/play/join', { inviteToken: created.body.inviteToken, nickname: 'Pip' });
   if (pip.status !== 201 || !pip.body?.playerToken || pip.body.playerToken === token || pip.body?.returning === true) {
     fail('A new nickname must still join as a new player. Got ' + pip.status + ' ' + pip.raw);
   } else {
     console.log('player returned');
+  }
+
+  const bare = await call('POST', '/api/admin/trails', {
+    phrase: 'G',
+    prize: '   ',
+    letterQuota: 1,
+    missLimit: 3,
+    pins: [],
+    weekdays: [2],
+    dailyQueue: ['G'],
+  });
+  const bareJoin = await call('POST', '/api/play/join', { inviteToken: bare.body?.inviteToken, nickname: 'Gem' });
+  const bareDaily = await call('POST', '/api/play/daily', { weekday: 2 }, bareJoin.body?.playerToken);
+  const bareBoard = await call('GET', '/api/play/board', undefined, bareJoin.body?.playerToken);
+  if (bare.status !== 201 || bareJoin.status !== 201 || bareDaily.status !== 200 || bareBoard.body?.solved !== true || bareBoard.body?.prize !== undefined) {
+    fail('A blank prize must stay off a solved board. Got ' + bare.status + ' ' + bareBoard.raw);
+  } else {
+    console.log('blank prize stays hidden');
   }
 
 } catch (err) {

@@ -27,7 +27,7 @@
     <div class="spread">
       <section class="sheet" id="host" aria-labelledby="host-title">
         <h2 id="host-title">Plant a trail</h2>
-        <p>Write the word, then hide the letters. Kids join with an invite and a nickname. They never need a password.</p>
+        <p>Write the word, then hide the letters. A prize stays folded until they solve the word. Kids join with an invite and a nickname. They never need a password.</p>
         <form id="host-signin" method="post" action="/api/admin/session" novalidate>
           <h3>Sign in</h3>
           <p>Use the host code from when you planted the trail. A co-parent uses the code you handed them.</p>
@@ -40,6 +40,9 @@
         <form id="host-form" method="post" action="/api/admin/trails">
           <label for="phrase">Secret word or phrase
             <input id="phrase" name="phrase" maxlength="80" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+          </label>
+          <label for="prize-note">Prize they earn by solving
+            <input id="prize-note" name="prize" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Ice cream after dinner" />
           </label>
           <div class="pair">
             <label for="quota">Letters to pocket before the word opens
