@@ -42,12 +42,12 @@ The face is `"Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif`. 
 Targets are at least `3rem` tall for inputs and `3.15rem` for buttons. Below `640px` the page padding tightens to `0.75rem` and primary, secondary, and theme buttons go full width. Latitude and longitude pair at `640px`. A pin row becomes letter, latitude, longitude, radius, remove at `800px`. Letter keys use `minmax(2.8rem, 1fr)`.
 
 ## Motion
-When the visitor allows motion, a primary button presses down `1px`, a fresh pocket or daily letter runs the `ink` flash for `700ms` (stamp fill back to the card), and the celebration settles from `scale(0.98)` over `400ms`. `prefers-reduced-motion: reduce` sets those animations to none. The solved state, the status word, and the roster counts remain.
+When the visitor allows motion, a primary button presses down `1px`, a fresh pocket or daily letter runs the `ink` flash for `700ms` (stamp fill back to the card), and the celebration, including the letter card, settles from `scale(0.98)` over `400ms`. `prefers-reduced-motion: reduce` sets those animations to none. The solved state, the pocketed letter, the status word, and the roster counts remain.
 
 ## Screens
 **Host (`#host`).** Sign in with a host code, or plant a trail. Planting returns an invite for the kids and a host code for the adult, then signs that browser in. The roster ("Who is on the trail") lists each nickname, the status word, letters pocketed against the quota, misses, and the letters in hand. Counts sit above the list: players, letters pocketed, solved, misses. An empty trail says "No one has joined this trail yet." The co-parent form takes an email and reveals that person's host code on the page, with a copy button. Sign out clears the browser session only. The code still works on the next visit.
 
-**Player (`#player`).** The field kit. Join with the invite and a nickname. Pocket a letter from a typed coordinate or from the phone's location. Take the daily letter for a chosen weekday. Guess only after the notebook is open. The celebration heading "Solved" takes focus when it first appears and is not a modal.
+**Player (`#player`).** The field kit. Join with the invite and a nickname. Opening the page on an allowed weekday pockets the next daily letter by itself and leaves a letter card on the page: a 4rem stamp-colored letter, the words "Letter pocketed", and a sentence that says the letter came from opening the trail. A closed day does not show an error. Walking is a separate control, "Watch this walk". While it is pressed, the label changes to "Stop watching" and the button uses the fill color. Entering a pin pockets that letter and the same card says "You walked into a pin." Typing a latitude and longitude and pressing "Pocket the letter" still works when the phone will not share a location. The catch-up form, "Pick another trail day only when you are catching up", posts a chosen weekday. Guess only after the notebook is open. The celebration heading "Solved" is the larger ending: 2.6rem uppercase, and it takes focus when it first appears. It is not a modal. The letter card does not take focus, so a pocket during a walk does not pull the keyboard away from the page.
 
 ## Components
 - `.sheet` is the notebook card.
@@ -55,8 +55,10 @@ When the visitor allows motion, a primary button presses down `1px`, a fresh poc
 - `.alert` is stamp-colored text in `role="alert"`. An empty alert is `display: none`.
 - `.token` is the invite or host code: `1.35rem`, bold, allowed to break anywhere.
 - `.roster` rows reuse paper, line, and the status pill. They introduce no new color.
-- `.slots` are the hangman blanks. A gap has no baseline. A hidden letter is an empty slot with `aria-label="blank"`.
+- `.slots` are the hangman blanks. A gap has no baseline. A hidden letter is an empty slot with `aria-label="blank"`. The row is `role="group"` so the filled count is a valid accessible name.
 - `.celebration` is a `4px` stamp border, centered. It is part of the page, not a dialog.
+- `.letter-found` is that same card, used before the puzzle is solved. The letter itself is `4rem`, line-height 1, stamp on the card. The heading drops to `1.6rem` so "Solved" stays the louder moment. The card has `role="status"` and `aria-atomic="true"`. It stays put under reduced motion. The ink flash still runs only when motion is allowed.
+- `#watch` spans the action row. `aria-pressed="true"` uses the primary fill and the words "Stop watching". Color is not the only signal.
 - The skip link is off-screen until focus, then sits `0.75rem` from the corner on the fill color.
 
 ## Feedback

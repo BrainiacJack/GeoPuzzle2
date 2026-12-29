@@ -17,3 +17,7 @@ node scripts/smoke.mjs
 ## Hosts
 
 Planting a trail returns an invite for players and a host code for the adult. Send the host code as `x-host-token` on `GET /api/admin/session`, `GET /api/admin/progress?trailId=`, and `POST /api/admin/co-admins`. The progress JSON does not include the secret phrase. A co-parent gets a separate host code and sees the same roster.
+
+## Players
+
+Opening the field kit calls `POST /api/play/open` with the phone's weekday and `x-player-token`. An allowed weekday grants the next queued letter once. A closed weekday returns 200 and grants nothing. The same queue serves `POST /api/play/daily`, so a weekday cannot be collected twice. Walking into a pin still uses `POST /api/play/claim`. Neither response includes the phrase before the letter quota is met.

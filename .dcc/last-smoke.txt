@@ -7,3 +7,5 @@ co-parent signed in
 board locked
 solved
 host progress solved
+trail opened
+pin entered

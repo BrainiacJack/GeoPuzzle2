@@ -474,31 +474,47 @@ async function claimPin(req, res) {
   sendJson(res, 200, { claimed: true, letter: best.letter });
 }
 
-async function claimDaily(req, res) {
-  const body = await readJson(req);
-  const session = requirePlayer(req, res);
-  if (!session) return;
-  const { player, trail } = session;
-  const weekday = body.weekday;
+// Opening the trail and the catch-up route share one queue. A weekday pays once per player.
+function grantDaily(player, trail, weekday) {
   if (typeof weekday !== 'number' || !Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
-    return sendJson(res, 422, { granted: false, reason: 'That day is not open for a letter.' });
+    return { granted: false, reason: 'That day is not open for a letter.' };
   }
   if (!trail.weekdays.includes(weekday)) {
-    return sendJson(res, 422, { granted: false, reason: 'That day is not open for a letter.' });
+    return { granted: false, reason: 'That day is not open for a letter.' };
   }
-  // Each player keeps their own queue. The same weekday pays out once.
   if (player.dailyDays.includes(weekday)) {
-    return sendJson(res, 422, { granted: false, reason: 'You already took a letter on that day.' });
+    return { granted: false, reason: 'You already took a letter on that day.' };
   }
   if (player.dailyIndex >= trail.dailyQueue.length) {
-    return sendJson(res, 422, { granted: false, reason: 'The daily queue is empty.' });
+    return { granted: false, reason: 'The daily queue is empty.' };
   }
   const letter = trail.dailyQueue[player.dailyIndex];
   player.dailyIndex += 1;
   player.dailyDays.push(weekday);
   player.collected.push(letter);
   player.pickups += 1;
-  sendJson(res, 200, { letter });
+  return { granted: true, letter };
+}
+
+async function claimDaily(req, res) {
+  const body = await readJson(req);
+  const session = requirePlayer(req, res);
+  if (!session) return;
+  const result = grantDaily(session.player, session.trail, body.weekday);
+  if (!result.granted) return sendJson(res, 422, { granted: false, reason: result.reason });
+  sendJson(res, 200, { letter: result.letter });
+}
+
+async function openTrail(req, res) {
+  const body = await readJson(req);
+  const session = requirePlayer(req, res);
+  if (!session) return;
+  const daily = grantDaily(session.player, session.trail, body.weekday);
+  sendJson(res, 200, {
+    opened: true,
+    daily,
+    board: snapshot(session.trail, session.player),
+  });
 }
 
 async function guessLetter(req, res) {
@@ -580,6 +596,7 @@ const methods = {
   '/api/play/board': 'GET',
   '/api/play/claim': 'POST',
   '/api/play/daily': 'POST',
+  '/api/play/open': 'POST',
   '/api/play/guess': 'POST',
 };
 
@@ -613,6 +630,7 @@ async function handle(req, res) {
   if (pathname === '/api/play/board' && req.method === 'GET') return getBoard(req, res);
   if (pathname === '/api/play/claim' && req.method === 'POST') return claimPin(req, res);
   if (pathname === '/api/play/daily' && req.method === 'POST') return claimDaily(req, res);
+  if (pathname === '/api/play/open' && req.method === 'POST') return openTrail(req, res);
   if (pathname === '/api/play/guess' && req.method === 'POST') return guessLetter(req, res);
 
   if (methods[pathname] && req.method !== methods[pathname]) {
@@ -643,5 +661,13 @@ server.on('error', (err) => {
   console.error(err.message);
   process.exit(1);
 });
+
+// Smoke sends SIGTERM when the assertions finish. Close the port, then leave.
+function shutdown() {
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 500).unref();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 server.listen(port, '127.0.0.1');

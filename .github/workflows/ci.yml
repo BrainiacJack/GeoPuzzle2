@@ -1,8 +1,17 @@
 name: ci
 on: [push, pull_request]
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
 jobs:
   smoke:
+    # Standard runners are free on a public repository. This org's private
+    # Actions minutes are already spent and the Actions budget is $0, so a
+    # private repo refuses the job before checkout.
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
