@@ -1,4 +1,4 @@
-import { haversineMeters } from '/shared/haversine.mjs';
+import { haversineMeters, nearestPinWithinRadius } from '/shared/haversine.mjs';
 
 const hostForm = document.querySelector('#host-form');
 const pinsRoot = document.querySelector('#pins');
@@ -488,17 +488,11 @@ function startWatch() {
 
 async function pocketIfInside(options = {}) {
   if (!playerToken || !here || claimInFlight || watchId === null || !latestBoard) return;
-  let best = null;
-  let bestDistance = Infinity;
-  for (const pin of latestBoard.pins || []) {
-    if (pin.claimed) continue;
-    if (!Number.isFinite(pin.lat) || !Number.isFinite(pin.lng) || !Number.isFinite(pin.radiusM)) continue;
-    const distance = haversineMeters(here.lat, here.lng, pin.lat, pin.lng);
-    if (distance <= pin.radiusM && distance < bestDistance) {
-      best = pin;
-      bestDistance = distance;
-    }
-  }
+  const best = nearestPinWithinRadius(
+    here.lat,
+    here.lng,
+    (latestBoard.pins || []).filter((pin) => !pin.claimed),
+  );
   if (!best) {
     if (!options.quietIfEmpty) {
       watchNote.textContent = 'Watching this walk. No open pin is within reach.';
