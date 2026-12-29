@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { haversineMeters } from '../../shared/haversine.mjs';
+import { nearestPinWithinRadius } from '../../shared/haversine.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const webRoot = path.join(root, 'web');
@@ -472,16 +472,11 @@ async function claimPin(req, res) {
     return sendJson(res, 400, { error: 'Send a latitude and a longitude.' });
   }
 
-  let best = null;
-  let bestDistance = Infinity;
-  for (const pin of trail.pins) {
-    if (player.claimedPinIds.has(pin.id)) continue;
-    const distance = haversineMeters(lat, lng, pin.lat, pin.lng);
-    if (distance <= pin.radiusM && distance < bestDistance) {
-      best = pin;
-      bestDistance = distance;
-    }
-  }
+  const best = nearestPinWithinRadius(
+    lat,
+    lng,
+    trail.pins.filter((pin) => !player.claimedPinIds.has(pin.id)),
+  );
   if (!best) {
     return sendJson(res, 422, { claimed: false, reason: 'No open pin is within reach.' });
   }
