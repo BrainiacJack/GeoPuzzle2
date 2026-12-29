@@ -60,6 +60,7 @@ const guessBox = document.querySelector('#guess-box');
 const lettersRoot = document.querySelector('#letters');
 const guessNote = document.querySelector('#guess-note');
 const celebration = document.querySelector('#celebration');
+const celebrationCopy = document.querySelector('#celebration-copy');
 const themeButton = document.querySelector('#theme');
 
 const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -184,6 +185,7 @@ hostForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   hostError.textContent = '';
   const phrase = document.querySelector('#phrase').value.trim();
+  const prize = document.querySelector('#prize-note').value.trim().replace(/\s+/g, ' ');
   const letterQuota = Number(document.querySelector('#quota').value);
   const missLimit = Number(document.querySelector('#miss-limit').value);
   const weekdays = [...hostForm.querySelectorAll('input[name="weekday"]:checked')].map((box) => Number(box.value));
@@ -201,6 +203,7 @@ hostForm.addEventListener('submit', async (event) => {
   setBusy(plantButton, true, 'Planting');
   const { status, data } = await api('POST', '/api/admin/trails', {
     phrase,
+    prize,
     letterQuota,
     missLimit,
     pins,
@@ -213,6 +216,7 @@ hostForm.addEventListener('submit', async (event) => {
     return;
   }
   document.querySelector('#phrase').value = '';
+  document.querySelector('#prize-note').value = '';
   sessionStorage.setItem('gp2-host-invite', data.inviteToken);
   sessionStorage.setItem('gp2-host-trail', data.trailId);
   showInvite(data.inviteToken, data.trailId);
@@ -678,6 +682,9 @@ function renderBoard(board) {
 
   const showCelebration = board.solved === true;
   const celebrationWasHidden = celebration.hidden;
+  celebrationCopy.textContent = board.prize
+    ? `The prize is ${board.prize}. It stays on this page.`
+    : 'The word was earned. It stays on this page.';
   celebration.hidden = !showCelebration;
   if (showCelebration && celebrationWasHidden) celebration.focus();
 }

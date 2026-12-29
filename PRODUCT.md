@@ -27,5 +27,6 @@ I want to create a new mobile application that combines traveling or maps with g
 - POST /api/play/claim rejects a far coordinate and accepts a coordinate on a pin.
 - POST /api/play/daily grants one queued letter on an allowed weekday and rejects other weekdays.
 - After the quota, the board unlocks. Guesses can solve the phrase. A wrong guess increments misses.
+- The host may plant a prize with the trail. It stays out of every response until the player solves the phrase. Then the board includes it. A blank prize is omitted. The roster never includes it.
 
 Transcription: vowen-bridge. Profile: field-trail-game.
