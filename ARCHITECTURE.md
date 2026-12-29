@@ -30,7 +30,7 @@ Adults use `x-host-token`. Players use `x-player-token`. The headers are not int
 | `GET /api/admin/session` | Host code | `200 { trailId, role, email }` or `401`. |
 | `GET /api/admin/progress?trailId=` | Host code for that trail | `200` players, co-parents, and counts. `401` without the code. |
 | `POST /api/admin/co-admins` | Host code | `201 { coAdminId, coAdminToken }` for a new email. `400` for a bad email, `409` if that email is already on the trail, `422` after 20 co-parents. |
-| `POST /api/play/join` | Invite | `201 { playerToken }`. A nickname is required, at most 40 characters. |
+| `POST /api/play/join` | Invite | `201 { playerToken }` for a new nickname. `200 { playerToken, returning: true, nickname }` when that invite already has the same nickname, compared without case or extra spaces. `nickname` is the spelling from the first join. The response is the original token. Pickups, guesses, and misses stay. A different nickname is still a new player. The phrase is not in either body. |
 | `GET /api/play/board` | Player | Locked until pickups reach `letterQuota`. Slots and the phrase text stay off the JSON until then. |
 | `POST /api/play/claim` | Player | `200 { claimed: true, letter }` when haversine distance to an unclaimed pin is `<= radiusM`. Otherwise `422 { claimed: false }`. The nearest open pin wins. |
 | `POST /api/play/daily` | Player | `200 { letter }` for the next queued letter when `weekday` is allowed and this player has not taken that weekday. Otherwise `422`. This is the catch-up route. |
@@ -44,7 +44,7 @@ Progress rows reuse that same status function: Locked, Open, Solved, Out of miss
 ## Web
 `web/app.js` is a module with no build step. It posts JSON to the routes above and renders with `textContent`. The host code and the player token live in `sessionStorage`. The theme choice lives in `localStorage`. Signing out drops the host keys in the browser and leaves the server session in place, so the same code signs in again. The field kit links a pin to OpenStreetMap. It does not embed a tile client.
 
-The player section is `#player`. The host section is `#host`. Invite links use the `#player` fragment.
+The player section is `#player`. The host section is `#host`. Invite links use the `#player` fragment. Joining a nickname that is already on the invite stores that same player token and the field kit says the letters are still in the pocket. The nickname match is the account. There is no password and no email for a player. The process keeps that player until it exits.
 
 After a join, and again when the page becomes visible, the field kit calls `POST /api/play/open` with `new Date().getDay()`. A granted letter is written into `#letter-found` and left on the page. A refusal is quiet, because a closed day is a normal open. The catch-up form still calls `POST /api/play/daily` for a weekday the player picks.
 

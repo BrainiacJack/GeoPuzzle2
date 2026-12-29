@@ -9,3 +9,4 @@ solved
 host progress solved
 trail opened
 pin entered
+player returned

@@ -72,6 +72,7 @@ let latestBoard = null;
 let watchId = null;
 let claimInFlight = false;
 let openInFlight = false;
+let cameBack = false;
 
 function api(method, pathname, body, token, hostToken) {
   return fetch(pathname, {
@@ -426,12 +427,15 @@ joinForm.addEventListener('submit', async (event) => {
     nickname: nicknameInput.value.trim(),
   });
   setBusy(joinButton, false, 'Join the trail');
-  if (status !== 201 || !data?.playerToken) {
+  if ((status !== 201 && status !== 200) || !data?.playerToken) {
     joinError.textContent = data?.error || 'The invite did not work.';
     return;
   }
   playerToken = data.playerToken;
-  nickname = nicknameInput.value.trim();
+  cameBack = data.returning === true;
+  nickname = typeof data.nickname === 'string' && data.nickname.trim()
+    ? data.nickname.trim()
+    : nicknameInput.value.trim().replace(/\s+/g, ' ');
   sessionStorage.setItem('gp2-token', playerToken);
   sessionStorage.setItem('gp2-invite', inviteInput.value.trim());
   sessionStorage.setItem('gp2-name', nickname);
@@ -603,6 +607,7 @@ function dropSession() {
   stopWatch();
   claimInFlight = false;
   playerToken = '';
+  cameBack = false;
   latestBoard = null;
   sessionStorage.removeItem('gp2-token');
   kit.hidden = true;
@@ -612,7 +617,9 @@ function dropSession() {
 function renderBoard(board) {
   latestBoard = board;
   kit.hidden = false;
-  hello.textContent = nickname ? `Hello, ${nickname}.` : 'Hello.';
+  hello.textContent = nickname
+    ? (cameBack ? `Welcome back, ${nickname}. Your letters are still in your pocket.` : `Hello, ${nickname}.`)
+    : 'Hello.';
   boardStatus.textContent = board.status || (board.unlocked ? 'Open' : 'Locked');
   const still = Number(board.still) || 0;
   if (board.solved) progress.textContent = 'Every letter is in place.';
