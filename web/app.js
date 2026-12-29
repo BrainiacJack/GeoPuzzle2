@@ -67,7 +67,6 @@ const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'F
 let playerToken = sessionStorage.getItem('gp2-token') || '';
 let nickname = sessionStorage.getItem('gp2-name') || '';
 let hostToken = sessionStorage.getItem('gp2-host-token') || '';
-let hostRole = sessionStorage.getItem('gp2-host-role') || '';
 let here = null;
 let latestBoard = null;
 let watchId = null;
@@ -300,12 +299,9 @@ async function adoptHost(token) {
     return false;
   }
   hostToken = token;
-  hostRole = data.role || 'owner';
+  const hostRole = data.role || 'owner';
   sessionStorage.setItem('gp2-host-token', hostToken);
-  sessionStorage.setItem('gp2-host-role', hostRole);
   sessionStorage.setItem('gp2-host-trail', data.trailId);
-  if (data.email) sessionStorage.setItem('gp2-host-email', data.email);
-  else sessionStorage.removeItem('gp2-host-email');
   showRosterShell(hostRole, data.email);
   clearCoadminReveal();
   await loadProgress();
@@ -314,10 +310,7 @@ async function adoptHost(token) {
 
 function dropHost(message) {
   hostToken = '';
-  hostRole = '';
   sessionStorage.removeItem('gp2-host-token');
-  sessionStorage.removeItem('gp2-host-role');
-  sessionStorage.removeItem('gp2-host-email');
   roster.hidden = true;
   hostSignin.hidden = false;
   if (message) signinError.textContent = message;
@@ -441,7 +434,6 @@ joinForm.addEventListener('submit', async (event) => {
     ? data.nickname.trim()
     : nicknameInput.value.trim().replace(/\s+/g, ' ');
   sessionStorage.setItem('gp2-token', playerToken);
-  sessionStorage.setItem('gp2-invite', inviteInput.value.trim());
   sessionStorage.setItem('gp2-name', nickname);
   await refresh();
   await openTrail();
