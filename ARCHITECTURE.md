@@ -14,7 +14,7 @@ Four maps hold the game. Ids are 20-digit strings from `crypto.randomBytes`, che
 
 | Map | Key | Holds |
 | --- | --- | --- |
-| `trails` | trail id | Phrase, prize, quota, miss limit, pins, weekdays, daily queue, owner token, co-parents |
+| `trails` | trail id | Phrase, prize, quota, miss limit, pins, weekdays, daily queue, co-parents |
 | `invites` | invite token | Trail id. The same invite joins many players. |
 | `players` | player token | Nickname, claimed pin ids, collected letters, guesses, misses, pickup count, daily queue cursor |
 | `hosts` | host token | Trail id, role `owner` or `co-admin`, email |

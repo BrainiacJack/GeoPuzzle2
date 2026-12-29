@@ -239,7 +239,7 @@ function trailStatus(trail, player) {
   const solved = unlocked && covered(trail.phrase, known.seen);
   const failed = unlocked && !solved && player.misses >= trail.missLimit;
   const status = solved ? 'Solved' : failed ? 'Out of misses' : unlocked ? 'Open' : 'Locked';
-  return { unlocked, solved, failed, status, known };
+  return { unlocked, solved, status, known };
 }
 
 function snapshot(trail, player) {
@@ -382,14 +382,11 @@ async function createCoAdmin(req, res) {
   }
   const coAdminId = mintId();
   const coAdminToken = mintId();
-  const record = { coAdminId, email, token: coAdminToken };
-  session.trail.coAdmins.push(record);
+  session.trail.coAdmins.push({ coAdminId, email });
   hosts.set(coAdminToken, {
-    token: coAdminToken,
     trailId,
     role: 'co-admin',
     email,
-    coAdminId,
   });
   sendJson(res, 201, { coAdminId, coAdminToken });
 }
@@ -410,16 +407,13 @@ async function createTrail(req, res) {
     pins: parsed.pins,
     weekdays: parsed.weekdays,
     dailyQueue: parsed.dailyQueue,
-    ownerToken: hostToken,
     coAdmins: [],
   });
   invites.set(inviteToken, trailId);
   hosts.set(hostToken, {
-    token: hostToken,
     trailId,
     role: 'owner',
     email: null,
-    coAdminId: null,
   });
   sendJson(res, 201, { trailId, inviteToken, hostToken });
 }
