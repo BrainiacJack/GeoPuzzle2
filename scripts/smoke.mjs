@@ -715,6 +715,79 @@ try {
     console.log('radius changed');
   }
 
+  const playerMove = await call('POST', '/api/admin/pins/move', {
+    trailId: gate.body.trailId,
+    pinId: gateId,
+    lat: 41,
+    lng: -75,
+  }, lou.body?.playerToken);
+  if (playerMove.status !== 401 || (playerMove.raw || '').toUpperCase().includes('LANE') || containsSecret(playerMove.raw, 'Hot cocoa') || containsSecret(playerMove.raw, 'The gate')) {
+    fail('A player token must not move a pin. Got ' + playerMove.status + ' ' + playerMove.raw);
+  }
+  const foreignMove = await call('POST', '/api/admin/pins/move', {
+    trailId: gate.body.trailId,
+    pinId: gateId,
+    lat: 41,
+    lng: -75,
+  }, undefined, hostToken);
+  if (foreignMove.status !== 401 || (foreignMove.raw || '').toUpperCase().includes('LANE') || (foreignMove.raw || '').toUpperCase().includes('BARN') || containsSecret(foreignMove.raw, 'Hot cocoa')) {
+    fail('A host code from another trail must not move the pin. Got ' + foreignMove.status + ' ' + foreignMove.raw);
+  }
+  const badMove = await call('POST', '/api/admin/pins/move', {
+    trailId: gate.body.trailId,
+    pinId: gateId,
+    lat: '41',
+    lng: -75,
+  }, undefined, gate.body.hostToken);
+  const missingMove = await call('POST', '/api/admin/pins/move', {
+    trailId: gate.body.trailId,
+    pinId: '00000000000000000000',
+    lat: 41,
+    lng: -75,
+  }, undefined, gate.body.hostToken);
+  const unmoved = await call('GET', '/api/play/board', undefined, lou.body?.playerToken);
+  const unmovedPin = unmoved.body?.pins?.[0];
+  if (badMove.status !== 400 || missingMove.status !== 404 || unmovedPin?.lat !== 40 || unmovedPin?.lng !== -74 || unmovedPin?.radiusM !== 20 || (badMove.raw || '').toUpperCase().includes('LANE') || containsSecret(badMove.raw, 'Hot cocoa') || containsSecret(badMove.raw, 'The gate') || (missingMove.raw || '').includes('The gate')) {
+    fail('A bad spot or an unknown circle must change nothing and hide the place. Got bad ' + badMove.status + ' ' + badMove.raw + ' missing ' + missingMove.status + ' ' + missingMove.raw);
+  }
+  const moved = await call('POST', '/api/admin/pins/move', {
+    trailId: gate.body.trailId,
+    pinId: gateId,
+    lat: 41,
+    lng: -75,
+  }, undefined, gate.body.hostToken);
+  const movedKeys = moved.body ? Object.keys(moved.body).sort() : [];
+  const louMoved = await call('GET', '/api/play/board', undefined, lou.body?.playerToken);
+  const louPin = louMoved.body?.pins?.[0];
+  const bea = await call('POST', '/api/play/join', { inviteToken: gate.body.inviteToken, nickname: 'Bea' });
+  const beaBoard = await call('GET', '/api/play/board', undefined, bea.body?.playerToken);
+  const beaPin = beaBoard.body?.pins?.[0];
+  if (moved.status !== 200 || moved.body?.pinId !== gateId || moved.body?.lat !== 41 || moved.body?.lng !== -75 || movedKeys.join() !== 'lat,lng,pinId' || louPin?.lat !== 41 || louPin?.lng !== -75 || louPin?.claimed !== true || louPin?.letter !== 'L' || louPin?.place !== 'The gate' || bea.status !== 201 || beaBoard.body?.unlocked !== false || beaPin?.lat !== 41 || beaPin?.lng !== -75 || beaPin?.radiusM !== 20 || beaPin?.place !== 'The gate' || beaPin?.claimed !== false || beaPin?.letter || (moved.raw || '').toUpperCase().includes('LANE') || containsSecret(moved.raw, 'Hot cocoa') || containsSecret(moved.raw, 'The gate') || (beaBoard.raw || '').toUpperCase().includes('LANE') || containsSecret(beaBoard.raw, 'Hot cocoa')) {
+    fail('Moving must return the pin id and the new spot only. A pocketed letter stays, and a new player sees the spot with the letter folded. Got ' + moved.status + ' ' + moved.raw + ' lou ' + louMoved.raw + ' bea ' + beaBoard.raw);
+  }
+  const oldSpot = await call('POST', '/api/play/claim', { lat: 40, lng: -74 }, bea.body?.playerToken);
+  const newSpot = await call('POST', '/api/play/claim', { lat: 41, lng: -75 }, bea.body?.playerToken);
+  const movedRoster = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(gate.body.trailId), undefined, undefined, gate.body.hostToken);
+  const movedRosterPin = (movedRoster.body?.pins || []).find((pin) => pin.id === gateId);
+  if (oldSpot.status !== 422 || oldSpot.body?.claimed !== false || newSpot.status !== 200 || newSpot.body?.letter !== 'L' || newSpot.body?.place !== 'The gate' || containsSecret(newSpot.raw, 'Hot cocoa') || (newSpot.raw || '').toUpperCase().includes('LANE') || movedRoster.status !== 200 || movedRosterPin?.lat !== 41 || movedRosterPin?.lng !== -75 || movedRosterPin?.place !== 'The gate' || movedRosterPin?.letter || (movedRoster.raw || '').toUpperCase().includes('LANE') || containsSecret(movedRoster.raw, 'Hot cocoa')) {
+    fail('The old spot must be out of reach, and the new spot must claim. The roster shows the coordinate without the letter or the prize. Got old ' + oldSpot.raw + ' new ' + newSpot.raw + ' roster ' + movedRoster.raw);
+  }
+  const movedByCo = await call('POST', '/api/admin/pins/move', {
+    trailId: gate.body.trailId,
+    pinId: gateId,
+    lat: 42,
+    lng: -76,
+  }, undefined, gateCo.body?.coAdminToken);
+  const movedByCoKeys = movedByCo.body ? Object.keys(movedByCo.body).sort() : [];
+  const ida = await call('POST', '/api/play/join', { inviteToken: gate.body.inviteToken, nickname: 'Ida' });
+  const idaOld = await call('POST', '/api/play/claim', { lat: 41, lng: -75 }, ida.body?.playerToken);
+  const idaNew = await call('POST', '/api/play/claim', { lat: 42, lng: -76 }, ida.body?.playerToken);
+  if (movedByCo.status !== 200 || movedByCo.body?.pinId !== gateId || movedByCo.body?.lat !== 42 || movedByCo.body?.lng !== -76 || movedByCoKeys.join() !== 'lat,lng,pinId' || movedByCo.body?.place || (movedByCo.raw || '').toUpperCase().includes('LANE') || containsSecret(movedByCo.raw, 'Hot cocoa') || containsSecret(movedByCo.raw, 'The gate') || ida.status !== 201 || idaOld.status !== 422 || idaOld.body?.claimed !== false || idaNew.status !== 200 || idaNew.body?.letter !== 'L' || idaNew.body?.place !== 'The gate' || containsSecret(idaNew.raw, 'Hot cocoa')) {
+    fail('A co-parent may move the circle. The previous spot is then out of reach and the new spot still claims. Got move ' + movedByCo.status + ' ' + movedByCo.raw + ' old ' + idaOld.raw + ' new ' + idaNew.raw);
+  } else {
+    console.log('pin moved');
+  }
+
 } catch (err) {
   failed = true;
   if (!err || !err.smoke) {

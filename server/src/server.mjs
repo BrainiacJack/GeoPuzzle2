@@ -521,6 +521,29 @@ async function setPinRadius(req, res) {
   sendJson(res, 200, { pinId: pin.id, radiusM: pin.radiusM });
 }
 
+async function movePin(req, res) {
+  const body = await readJson(req);
+  const trailId = typeof body.trailId === 'string' ? body.trailId.trim() : '';
+  const pinId = typeof body.pinId === 'string' ? body.pinId.trim() : '';
+  if (!trailId) return sendJson(res, 400, { error: 'Name the trail.' });
+  if (!pinId) return sendJson(res, 400, { error: 'Name the circle.' });
+  const session = requireHost(req, res, trailId);
+  if (!session) return;
+  const lat = body.lat;
+  const lng = body.lng;
+  if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
+    return sendJson(res, 400, { error: 'Latitude must be between -90 and 90.' });
+  }
+  if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+    return sendJson(res, 400, { error: 'Longitude must be between -180 and 180.' });
+  }
+  const pin = session.trail.pins.find((item) => item.id === pinId);
+  if (!pin) return sendJson(res, 404, { error: 'That circle is not on this trail.' });
+  pin.lat = lat;
+  pin.lng = lng;
+  sendJson(res, 200, { pinId: pin.id, lat: pin.lat, lng: pin.lng });
+}
+
 async function createTrail(req, res) {
   const body = await readJson(req);
   const parsed = parseTrail(body);
@@ -780,6 +803,7 @@ const apiRoutes = new Map([
   ['POST /api/admin/co-admins', createCoAdmin],
   ['POST /api/admin/pins', addPin],
   ['POST /api/admin/pins/radius', setPinRadius],
+  ['POST /api/admin/pins/move', movePin],
   ['POST /api/admin/recovery', readRecovery],
   ['POST /api/play/join', joinTrail],
   ['GET /api/play/board', getBoard],
