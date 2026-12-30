@@ -410,6 +410,11 @@ function progressBody(trail) {
   return {
     trailId: trail.id,
     players: rows,
+    pins: trail.pins.map((pin) => {
+      const row = { id: pin.id, lat: pin.lat, lng: pin.lng, radiusM: pin.radiusM };
+      if (pin.place) row.place = pin.place;
+      return row;
+    }),
     coAdmins: trail.coAdmins.map((admin) => ({ coAdminId: admin.coAdminId, email: admin.email })),
     counts: {
       players: rows.length,
@@ -490,6 +495,24 @@ async function addPin(req, res) {
   };
   session.trail.pins.push(pin);
   sendJson(res, 201, { pinId: pin.id });
+}
+
+async function setPinRadius(req, res) {
+  const body = await readJson(req);
+  const trailId = typeof body.trailId === 'string' ? body.trailId.trim() : '';
+  const pinId = typeof body.pinId === 'string' ? body.pinId.trim() : '';
+  if (!trailId) return sendJson(res, 400, { error: 'Name the trail.' });
+  if (!pinId) return sendJson(res, 400, { error: 'Name the circle.' });
+  const session = requireHost(req, res, trailId);
+  if (!session) return;
+  const radiusM = body.radiusM;
+  if (typeof radiusM !== 'number' || !Number.isFinite(radiusM) || radiusM < 0 || radiusM > 100000) {
+    return sendJson(res, 400, { error: 'Radius must be a distance in meters.' });
+  }
+  const pin = session.trail.pins.find((item) => item.id === pinId);
+  if (!pin) return sendJson(res, 404, { error: 'That circle is not on this trail.' });
+  pin.radiusM = radiusM;
+  sendJson(res, 200, { pinId: pin.id, radiusM: pin.radiusM });
 }
 
 async function createTrail(req, res) {
@@ -750,6 +773,7 @@ const apiRoutes = new Map([
   ['GET /api/admin/progress', getProgress],
   ['POST /api/admin/co-admins', createCoAdmin],
   ['POST /api/admin/pins', addPin],
+  ['POST /api/admin/pins/radius', setPinRadius],
   ['POST /api/admin/recovery', readRecovery],
   ['POST /api/play/join', joinTrail],
   ['GET /api/play/board', getBoard],

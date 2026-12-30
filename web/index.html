@@ -170,6 +170,21 @@
             <button type="submit" class="secondary" id="place-pin">Add a pin</button>
             <p id="place-pin-note" role="status"></p>
           </form>
+          <form id="radius-form" method="post" action="/api/admin/pins/radius" novalidate>
+            <h3>Change a circle</h3>
+            <p>Set how close a player must stand. The letter stays folded.</p>
+            <label for="radius-pin">Circle
+              <select id="radius-pin" name="pinId" required disabled>
+                <option value="">No circles yet</option>
+              </select>
+            </label>
+            <label for="radius-meters">Radius in meters
+              <input id="radius-meters" name="radiusM" type="number" min="0" max="100000" inputmode="decimal" required disabled />
+            </label>
+            <p id="radius-error" class="alert" role="alert"></p>
+            <button type="submit" class="secondary" id="save-radius" disabled>Save the radius</button>
+            <p id="radius-note" role="status"></p>
+          </form>
           <button type="button" class="secondary" id="signout">Sign out</button>
         </div>
       </section>

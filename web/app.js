@@ -38,6 +38,12 @@ const placePinForm = document.querySelector('#place-pin-form');
 const placePinButton = document.querySelector('#place-pin');
 const placePinError = document.querySelector('#place-pin-error');
 const placePinNote = document.querySelector('#place-pin-note');
+const radiusForm = document.querySelector('#radius-form');
+const radiusPin = document.querySelector('#radius-pin');
+const radiusMeters = document.querySelector('#radius-meters');
+const radiusError = document.querySelector('#radius-error');
+const radiusButton = document.querySelector('#save-radius');
+const radiusNote = document.querySelector('#radius-note');
 const extraLetter = document.querySelector('#extra-letter');
 const extraPlace = document.querySelector('#extra-place');
 const extraRadius = document.querySelector('#extra-radius');
@@ -90,6 +96,7 @@ let watchId = null;
 let claimInFlight = false;
 let openInFlight = false;
 let cameBack = false;
+let hostPins = [];
 
 function api(method, pathname, body, token, hostToken) {
   return fetch(pathname, {
@@ -276,6 +283,52 @@ function clearPlacePin() {
   placePinNote.textContent = '';
 }
 
+function circleLabel(pin, index) {
+  const place = typeof pin.place === 'string' && pin.place.trim() ? pin.place.trim() : '';
+  const where = place || `Circle ${index + 1}`;
+  const radius = Number(pin.radiusM);
+  const meters = Number.isFinite(radius) ? `${radius} meters` : 'radius not set';
+  return `${where}, ${meters}`;
+}
+
+function renderCircles(pins) {
+  hostPins = Array.isArray(pins) ? pins : [];
+  const previous = radiusPin.value;
+  radiusPin.replaceChildren();
+  if (!hostPins.length) {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = 'No circles yet';
+    radiusPin.append(option);
+    radiusPin.disabled = true;
+    radiusMeters.disabled = true;
+    radiusButton.disabled = true;
+    radiusMeters.value = '';
+    return;
+  }
+  radiusPin.disabled = false;
+  radiusMeters.disabled = false;
+  radiusButton.disabled = false;
+  hostPins.forEach((pin, index) => {
+    const option = document.createElement('option');
+    option.value = pin.id;
+    option.textContent = circleLabel(pin, index);
+    radiusPin.append(option);
+  });
+  const keep = hostPins.find((pin) => pin.id === previous);
+  radiusPin.value = keep ? keep.id : hostPins[0].id;
+  if (document.activeElement !== radiusMeters) {
+    const selected = hostPins.find((pin) => pin.id === radiusPin.value);
+    if (selected) radiusMeters.value = String(selected.radiusM);
+  }
+}
+
+function clearRadiusReveal() {
+  radiusError.textContent = '';
+  radiusNote.textContent = '';
+  renderCircles([]);
+}
+
 function renderProgress(data) {
   const players = Array.isArray(data?.players) ? data.players : [];
   const counts = data?.counts || {};
@@ -310,6 +363,7 @@ function renderProgress(data) {
     item.append(who, status, pocket, misses, heldLine);
     progressList.append(item);
   }
+  renderCircles(data?.pins);
 }
 
 async function loadProgress() {
@@ -339,6 +393,7 @@ async function adoptHost(token) {
   clearCoadminReveal();
   clearRecoveryReveal();
   clearPlacePin();
+  clearRadiusReveal();
   await loadProgress();
   return true;
 }
@@ -348,6 +403,7 @@ function dropHost(message) {
   sessionStorage.removeItem('gp2-host-token');
   clearRecoveryReveal();
   clearPlacePin();
+  clearRadiusReveal();
   roster.hidden = true;
   hostSignin.hidden = false;
   if (message) signinError.textContent = message;
@@ -479,6 +535,46 @@ placePinForm.addEventListener('submit', async (event) => {
   extraRadius.value = '80';
   placePinNote.textContent = 'Pin added. It starts unclaimed.';
   flash(placePinNote);
+  await loadProgress();
+});
+
+radiusPin.addEventListener('change', () => {
+  const pin = hostPins.find((item) => item.id === radiusPin.value);
+  if (!pin) return;
+  radiusMeters.value = String(pin.radiusM);
+  radiusError.textContent = '';
+});
+
+radiusForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  radiusError.textContent = '';
+  radiusNote.textContent = '';
+  const pinId = radiusPin.value.trim();
+  const radiusM = Number(radiusMeters.value);
+  if (!pinId) {
+    radiusError.textContent = 'Choose a circle.';
+    return;
+  }
+  if (!Number.isFinite(radiusM)) {
+    radiusError.textContent = 'Enter a radius in meters.';
+    return;
+  }
+  const trailId = sessionStorage.getItem('gp2-host-trail') || '';
+  setBusy(radiusButton, true, 'Saving');
+  const { status, data } = await api('POST', '/api/admin/pins/radius', {
+    trailId,
+    pinId,
+    radiusM,
+  }, undefined, hostToken);
+  setBusy(radiusButton, false, 'Save the radius');
+  if (status === 401) return dropHost('That host code is no longer signed in.');
+  if (status !== 200 || data?.radiusM !== radiusM || data?.pinId !== pinId) {
+    radiusError.textContent = data?.error || 'The radius was not saved.';
+    return;
+  }
+  radiusNote.textContent = `Saved. Players must stand within ${data.radiusM} meters. The letter stays folded.`;
+  flash(radiusNote);
+  await loadProgress();
 });
 
 document.querySelector('#copy-host').addEventListener('click', async () => {
@@ -793,7 +889,10 @@ function renderBoard(board) {
       const mark = document.createElement('span');
       mark.className = slot.kind === 'gap' ? 'slot gap' : 'slot';
       mark.textContent = slot.kind === 'gap' ? slot.ch : (slot.revealed ? slot.ch : '');
-      if (slot.kind === 'letter' && !slot.revealed) mark.setAttribute('aria-label', 'blank');
+      if (slot.kind === 'letter' && !slot.revealed) {
+        mark.setAttribute('role', 'img');
+        mark.setAttribute('aria-label', 'blank');
+      }
       slotsRoot.append(mark);
     }
   } else {

@@ -636,6 +636,85 @@ try {
     console.log('place named');
   }
 
+  const gate = await call('POST', '/api/admin/trails', {
+    phrase: 'LANE',
+    prize: 'Hot cocoa',
+    letterQuota: 1,
+    missLimit: 3,
+    pins: [{ letter: 'L', lat: 40, lng: -74, radiusM: 30, place: 'The gate' }],
+    weekdays: [],
+    dailyQueue: [],
+  });
+  const lou = await call('POST', '/api/play/join', { inviteToken: gate.body?.inviteToken, nickname: 'Lou' });
+  const gateBoard = await call('GET', '/api/play/board', undefined, lou.body?.playerToken);
+  const gatePin = gateBoard.body?.pins?.[0];
+  const gateId = gatePin?.id;
+  const outside = await call('POST', '/api/play/claim', { lat: 40.0005, lng: -74 }, lou.body?.playerToken);
+  if (gate.status !== 201 || lou.status !== 201 || gateBoard.body?.unlocked !== false || gatePin?.place !== 'The gate' || gatePin?.radiusM !== 30 || gatePin?.letter || outside.status !== 422 || outside.body?.claimed !== false || (gate.raw || '').toUpperCase().includes('LANE') || containsSecret(gate.raw, 'Hot cocoa') || containsSecret(gate.raw, 'The gate')) {
+    fail('A tight circle must hide the letter and refuse a spot about 56 meters away. Got plant ' + gate.status + ' board ' + gateBoard.raw + ' claim ' + outside.raw);
+  }
+  const playerRadius = await call('POST', '/api/admin/pins/radius', {
+    trailId: gate.body?.trailId,
+    pinId: gateId,
+    radiusM: 80,
+  }, lou.body?.playerToken);
+  if (playerRadius.status !== 401 || (playerRadius.raw || '').toUpperCase().includes('LANE') || containsSecret(playerRadius.raw, 'Hot cocoa') || containsSecret(playerRadius.raw, 'The gate')) {
+    fail('A player token must not change a radius. Got ' + playerRadius.status + ' ' + playerRadius.raw);
+  }
+  const foreignRadius = await call('POST', '/api/admin/pins/radius', {
+    trailId: gate.body?.trailId,
+    pinId: gateId,
+    radiusM: 80,
+  }, undefined, hostToken);
+  if (foreignRadius.status !== 401 || (foreignRadius.raw || '').toUpperCase().includes('LANE') || (foreignRadius.raw || '').toUpperCase().includes('BARN') || containsSecret(foreignRadius.raw, 'Hot cocoa')) {
+    fail('A host code from another trail must not change the radius. Got ' + foreignRadius.status + ' ' + foreignRadius.raw);
+  }
+  const badRadius = await call('POST', '/api/admin/pins/radius', {
+    trailId: gate.body?.trailId,
+    pinId: gateId,
+    radiusM: '80',
+  }, undefined, gate.body?.hostToken);
+  const missingRadius = await call('POST', '/api/admin/pins/radius', {
+    trailId: gate.body?.trailId,
+    pinId: '00000000000000000000',
+    radiusM: 80,
+  }, undefined, gate.body?.hostToken);
+  const stillTight = await call('GET', '/api/play/board', undefined, lou.body?.playerToken);
+  if (badRadius.status !== 400 || missingRadius.status !== 404 || stillTight.body?.pins?.[0]?.radiusM !== 30 || (badRadius.raw || '').toUpperCase().includes('LANE') || containsSecret(badRadius.raw, 'Hot cocoa') || containsSecret(badRadius.raw, 'The gate') || (missingRadius.raw || '').includes('The gate')) {
+    fail('A bad radius or an unknown circle must change nothing and hide the place. Got bad ' + badRadius.status + ' ' + badRadius.raw + ' missing ' + missingRadius.status + ' ' + missingRadius.raw);
+  }
+  const widened = await call('POST', '/api/admin/pins/radius', {
+    trailId: gate.body?.trailId,
+    pinId: gateId,
+    radiusM: 80,
+  }, undefined, gate.body?.hostToken);
+  const widenedKeys = widened.body ? Object.keys(widened.body).sort() : [];
+  const widenedBoard = await call('GET', '/api/play/board', undefined, lou.body?.playerToken);
+  const widenedPin = widenedBoard.body?.pins?.[0];
+  if (widened.status !== 200 || widened.body?.pinId !== gateId || widened.body?.radiusM !== 80 || widenedKeys.join() !== 'pinId,radiusM' || widenedPin?.radiusM !== 80 || widenedPin?.place !== 'The gate' || widenedPin?.letter || widenedPin?.claimed !== false || widenedBoard.body?.unlocked !== false || (widened.raw || '').toUpperCase().includes('LANE') || containsSecret(widened.raw, 'Hot cocoa') || containsSecret(widened.raw, 'The gate') || (widenedBoard.raw || '').toUpperCase().includes('LANE') || containsSecret(widenedBoard.raw, 'Hot cocoa')) {
+    fail('Widening must return the pin id and radius only, and the board must use it. Got ' + widened.status + ' ' + widened.raw + ' board ' + widenedBoard.raw);
+  }
+  const reached = await call('POST', '/api/play/claim', { lat: 40.0005, lng: -74 }, lou.body?.playerToken);
+  const gateRoster = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(gate.body.trailId), undefined, undefined, gate.body.hostToken);
+  const rosterPin = (gateRoster.body?.pins || []).find((pin) => pin.id === gateId);
+  if (reached.status !== 200 || reached.body?.letter !== 'L' || reached.body?.place !== 'The gate' || containsSecret(reached.raw, 'Hot cocoa') || (reached.raw || '').toUpperCase().includes('LANE') || gateRoster.status !== 200 || rosterPin?.radiusM !== 80 || rosterPin?.place !== 'The gate' || rosterPin?.letter || (gateRoster.raw || '').toUpperCase().includes('LANE') || containsSecret(gateRoster.raw, 'Hot cocoa')) {
+    fail('The wider circle must claim the letter, and the roster must show the radius without the letter or the prize. Got claim ' + reached.raw + ' roster ' + gateRoster.raw);
+  }
+  const gateCo = await call('POST', '/api/admin/co-admins', { trailId: gate.body.trailId, email: 'gate@example.com' }, undefined, gate.body.hostToken);
+  const shrunk = await call('POST', '/api/admin/pins/radius', {
+    trailId: gate.body.trailId,
+    pinId: gateId,
+    radiusM: 20,
+  }, undefined, gateCo.body?.coAdminToken);
+  const ned = await call('POST', '/api/play/join', { inviteToken: gate.body.inviteToken, nickname: 'Ned' });
+  const nedFar = await call('POST', '/api/play/claim', { lat: 40.0005, lng: -74 }, ned.body?.playerToken);
+  const nedNear = await call('POST', '/api/play/claim', { lat: 40, lng: -74 }, ned.body?.playerToken);
+  if (gateCo.status !== 201 || shrunk.status !== 200 || shrunk.body?.radiusM !== 20 || shrunk.body?.place || (shrunk.raw || '').toUpperCase().includes('LANE') || containsSecret(shrunk.raw, 'Hot cocoa') || containsSecret(shrunk.raw, 'The gate') || ned.status !== 201 || nedFar.status !== 422 || nedFar.body?.claimed !== false || nedNear.status !== 200 || nedNear.body?.letter !== 'L' || nedNear.body?.place !== 'The gate' || containsSecret(nedNear.raw, 'Hot cocoa')) {
+    fail('A co-parent may shrink the circle. The far spot is then out of reach and the pin itself still claims. Got shrink ' + shrunk.status + ' ' + shrunk.raw + ' far ' + nedFar.raw + ' near ' + nedNear.raw);
+  } else {
+    console.log('radius changed');
+  }
+
 } catch (err) {
   failed = true;
   if (!err || !err.smoke) {
