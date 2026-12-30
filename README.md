@@ -18,7 +18,7 @@ node scripts/smoke.mjs
 
 Planting a trail returns an invite for players and a host code for the adult. Send the host code as `x-host-token` on `GET /api/admin/session`, `GET /api/admin/progress?trailId=`, `POST /api/admin/co-admins`, and `POST /api/admin/pins`. The progress JSON does not include the secret phrase. A co-parent gets a separate host code and sees the same roster.
 
-`POST /api/admin/pins` accepts `{ trailId, letter, lat, lng, radiusM }` and returns `201 { pinId }`. The letter, the phrase, and the prize are not in that body. The next player board lists the pin as unclaimed. Standing on it claims that letter. A host code for a different trail is `401`. A trail stops at 100 pins.
+`POST /api/admin/pins` accepts `{ trailId, letter, lat, lng, radiusM, place }` and returns `201 { pinId }`. `place` is optional, at most 40 characters. The letter, the place, the phrase, and the prize are not in that body. The next player board lists the pin as unclaimed and includes `place` when it is not blank. The letter stays off that row until the pin is claimed. Standing on it claims that letter and returns `place` with the letter when the pin has a name. A blank place is omitted. A place that repeats the phrase or the prize is `400`. A host code for a different trail is `401`. A trail stops at 100 pins. Planting a trail accepts the same `place` on each pin and still does not return the place.
 
 ## Players
 
