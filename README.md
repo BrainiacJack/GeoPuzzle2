@@ -20,6 +20,8 @@ Planting a trail returns an invite for players and a host code for the adult. Se
 
 `POST /api/admin/pins` accepts `{ trailId, letter, lat, lng, radiusM, place }` and returns `201 { pinId }`. `place` is optional, at most 40 characters. The letter, the place, the phrase, and the prize are not in that body. The next player board lists the pin as unclaimed and includes `place` when it is not blank. The letter stays off that row until the pin is claimed. Standing on it claims that letter and returns `place` with the letter when the pin has a name. A blank place is omitted. A place that repeats the phrase or the prize is `400`. A host code for a different trail is `401`. A trail stops at 100 pins. Planting a trail accepts the same `place` on each pin and still does not return the place.
 
+`POST /api/admin/pins/radius` accepts `{ trailId, pinId, radiusM }` and returns `200 { pinId, radiusM }`. The letter, the place, the phrase, and the prize are not in that body. `radiusM` is a finite number from 0 to 100000. A missing circle is `404`. A host code for a different trail is `401`. The owner and a co-parent use the same rule. Progress lists each pin as `{ id, lat, lng, radiusM }` and includes `place` when it is not blank, still without the letter. The player board then shows the new radius, and a claim uses it.
+
 ## Players
 
 Opening the field kit calls `POST /api/play/open` with the phone's weekday and `x-player-token`. An allowed weekday grants the next queued letter once. A closed weekday returns 200 and grants nothing. The same queue serves `POST /api/play/daily`, so a weekday cannot be collected twice. Walking into a pin still uses `POST /api/play/claim`. Neither response includes the phrase before the letter quota is met.
