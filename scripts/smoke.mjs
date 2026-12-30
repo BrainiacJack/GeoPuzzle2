@@ -64,7 +64,7 @@ async function readJson(res) {
 const port = await freePort();
 const child = spawn(process.execPath, ['server/src/server.mjs'], {
   cwd: root,
-  env: { ...process.env, PORT: String(port), PRODUCT_NAME: projectName },
+  env: { ...process.env, PORT: String(port), PRODUCT_NAME: projectName, GEOPUZZLE_CLOCK: 'smoke' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let serverLog = '';
@@ -95,6 +95,7 @@ try {
   }
 
   const base = 'http://127.0.0.1:' + port;
+  let playNow = '';
   async function call(method, pathname, body, token, hostToken) {
     const res = await fetch(base + pathname, {
       method,
@@ -102,6 +103,7 @@ try {
         'content-type': 'application/json',
         ...(token ? { 'x-player-token': token } : {}),
         ...(hostToken ? { 'x-host-token': hostToken } : {}),
+        ...(playNow ? { 'x-play-now': playNow } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -355,6 +357,100 @@ try {
   } else {
     console.log('blank prize stays hidden');
   }
+
+  const hour = 60 * 60 * 1000;
+  const start = Date.now();
+  const badKeeper = await call('POST', '/api/admin/trails', {
+    phrase: 'POND',
+    keeperEmail: 'not-an-email',
+    letterQuota: 1,
+    missLimit: 3,
+    pins: [],
+    weekdays: [],
+    dailyQueue: [],
+  });
+  if (badKeeper.status !== 400 || containsSecret(badKeeper.raw, 'POND')) {
+    fail('A parent email must be an email address, and the error must not include the phrase. Got ' + badKeeper.status + ' ' + badKeeper.raw);
+  }
+  playNow = String(start);
+  const kept = await call('POST', '/api/admin/trails', {
+    phrase: 'POND',
+    keeperEmail: 'Parent@Example.com',
+    letterQuota: 1,
+    missLimit: 3,
+    pins: [],
+    weekdays: [2],
+    dailyQueue: ['P'],
+  });
+  if (kept.status !== 201 || !kept.body?.inviteToken || !kept.body?.hostToken || containsSecret(kept.raw, 'POND') || kept.body?.keeperEmail) {
+    fail('A trail with a parent email must return 201 and hide the phrase and the email. Got ' + kept.status + ' ' + kept.raw);
+  }
+  const moss = await call('POST', '/api/play/join', { inviteToken: kept.body.inviteToken, nickname: 'Moss' });
+  const mossToken = moss.body?.playerToken;
+  if (moss.status !== 201 || !mossToken) {
+    fail('Moss must join the pond trail. Got ' + moss.status + ' ' + moss.raw);
+  }
+  const dot = await call('POST', '/api/play/join', { inviteToken: kept.body.inviteToken, nickname: 'Dot' });
+  playNow = String(start + 48 * hour);
+  const dotBack = await call('POST', '/api/play/join', { inviteToken: kept.body.inviteToken, nickname: 'dot' });
+  if (dot.status !== 201 || dotBack.status !== 200 || dotBack.body?.returning !== true || dotBack.body?.playerToken !== dot.body?.playerToken || dotBack.body?.code) {
+    fail('Exactly 48 hours still returns the same player with no code. Got ' + dotBack.status + ' ' + dotBack.raw);
+  }
+  playNow = String(start + 48 * hour + 60 * 1000);
+  const late = await call('POST', '/api/play/join', { inviteToken: kept.body.inviteToken, nickname: 'moss' });
+  if (late.status !== 409 || late.body?.recovery !== true || late.body?.hint !== 'p***@example.com' || late.body?.playerToken || late.body?.code || /\d{6}/.test(late.raw || '') || containsSecret(late.raw, 'POND')) {
+    fail('After 48 hours join must ask for a return code and hide the token, the code, and the phrase. Got ' + late.status + ' ' + late.raw);
+  }
+  const foreign = await call('POST', '/api/admin/recovery', { trailId: kept.body.trailId, nickname: 'Moss' }, undefined, hostToken);
+  if (foreign.status !== 401 || (foreign.raw || '').includes('POND')) {
+    fail('Another trail\'s host must not read the return code. Got ' + foreign.status + ' ' + foreign.raw);
+  }
+  const waiting = await call('POST', '/api/admin/recovery', { trailId: kept.body.trailId, nickname: 'Moss' }, undefined, kept.body.hostToken);
+  const returnCode = waiting.body?.code;
+  if (waiting.status !== 200 || !/^\d{6}$/.test(returnCode || '') || waiting.body?.playerToken || containsSecret(waiting.raw, 'POND')) {
+    fail('The host must be able to read a 6-digit return code. Got ' + waiting.status + ' ' + waiting.raw);
+  }
+  const earlyRoster = await call('GET', '/api/admin/progress?trailId=' + encodeURIComponent(kept.body.trailId), undefined, undefined, kept.body.hostToken);
+  if (earlyRoster.status !== 200 || (earlyRoster.raw || '').includes('"' + returnCode + '"') || containsSecret(earlyRoster.raw, 'POND')) {
+    fail('The roster must not include the return code or the phrase. Got ' + earlyRoster.raw);
+  }
+  const wrongCode = returnCode === '000000' ? '111111' : '000000';
+  const wrongReturn = await call('POST', '/api/play/join', { inviteToken: kept.body.inviteToken, nickname: 'Moss', code: wrongCode });
+  if (wrongReturn.status !== 422 || (wrongReturn.raw || '').includes('"' + returnCode + '"') || wrongReturn.body?.playerToken) {
+    fail('A wrong return code must be refused and must not reveal the code. Got ' + wrongReturn.status + ' ' + wrongReturn.raw);
+  }
+  const askedAgain = await call('POST', '/api/play/join', { inviteToken: kept.body.inviteToken, nickname: 'Moss' });
+  const fresh = await call('POST', '/api/admin/recovery', { trailId: kept.body.trailId, nickname: 'Moss' }, undefined, kept.body.hostToken);
+  const nextCode = fresh.body?.code;
+  if (askedAgain.status !== 409 || fresh.status !== 200 || !/^\d{6}$/.test(nextCode || '') || nextCode === returnCode) {
+    fail('Asking again must replace the return code. Got ' + askedAgain.status + ' ' + fresh.raw);
+  }
+  const stale = await call('POST', '/api/play/join', { inviteToken: kept.body.inviteToken, nickname: 'Moss', code: returnCode });
+  if (stale.status !== 422 || stale.body?.playerToken) {
+    fail('The replaced return code must not work. Got ' + stale.status + ' ' + stale.raw);
+  }
+  const restored = await call('POST', '/api/play/join', { inviteToken: kept.body.inviteToken, nickname: 'Moss', code: nextCode });
+  if (restored.status !== 200 || restored.body?.returning !== true || restored.body?.playerToken !== mossToken || restored.body?.nickname !== 'Moss' || restored.body?.code || (restored.raw || '').includes('"' + nextCode + '"') || containsSecret(restored.raw, 'POND')) {
+    fail('The new return code must restore Moss without echoing the code or the phrase. Got ' + restored.status + ' ' + restored.raw);
+  }
+  const still = await call('GET', '/api/play/board', undefined, mossToken);
+  if (still.status !== 200 || still.body?.pickups !== 0 || still.body?.unlocked !== false || containsSecret(still.raw, 'POND')) {
+    fail('A return code must keep the same locked board. Got ' + still.raw);
+  }
+  const spent = await call('POST', '/api/admin/recovery', { trailId: kept.body.trailId, nickname: 'Moss' }, undefined, kept.body.hostToken);
+  if (spent.status !== 404 || (spent.raw || '').includes('"' + nextCode + '"')) {
+    fail('A used return code must leave nothing for the host to read. Got ' + spent.status + ' ' + spent.raw);
+  }
+  playNow = String(start + 48 * hour + 60 * 1000 + 30 * 24 * hour);
+  const expired = await call('POST', '/api/play/join', { inviteToken: kept.body.inviteToken, nickname: 'Moss' });
+  const gone = await call('GET', '/api/play/board', undefined, mossToken);
+  const freshBoard = await call('GET', '/api/play/board', undefined, expired.body?.playerToken);
+  if (expired.status !== 201 || expired.body?.playerToken === mossToken || expired.body?.returning === true || gone.status !== 401 || freshBoard.status !== 200 || freshBoard.body?.pickups !== 0 || freshBoard.body?.unlocked !== false || containsSecret(expired.raw, 'POND') || containsSecret(freshBoard.raw, 'POND')) {
+    fail('A bind older than 30 days must not return that player. Got join ' + expired.status + ' ' + expired.raw + ' old ' + gone.status + ' board ' + freshBoard.raw);
+  } else {
+    console.log('return code and 30 day session');
+  }
+  playNow = '';
 
 } catch (err) {
   failed = true;

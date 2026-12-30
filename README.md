@@ -22,7 +22,11 @@ Planting a trail returns an invite for players and a host code for the adult. Se
 
 Opening the field kit calls `POST /api/play/open` with the phone's weekday and `x-player-token`. An allowed weekday grants the next queued letter once. A closed weekday returns 200 and grants nothing. The same queue serves `POST /api/play/daily`, so a weekday cannot be collected twice. Walking into a pin still uses `POST /api/play/claim`. Neither response includes the phrase before the letter quota is met.
 
-`POST /api/play/join` with an invite and a nickname that is already on that trail returns `200 { playerToken, returning: true, nickname }` and the original token. `nickname` is the spelling from the first join. Letters already pocketed stay pocketed. A new nickname still returns `201`.
+`POST /api/play/join` with an invite and a nickname that is already on that trail returns `200 { playerToken, returning: true, nickname }` and the original token when the last bind was within 48 hours. `nickname` is the spelling from the first join. Letters already pocketed stay pocketed. A new nickname still returns `201`.
+
+After 48 hours the same join returns `409 { recovery: true, hint }` and no token. `hint` is the parent email with the name masked. The player then sends `{ inviteToken, nickname, code }`. The code is six digits. A wrong code is `422` and does not reveal the right one. Asking again replaces the code. `POST /api/admin/recovery` with the host code and `{ trailId, nickname }` returns `{ code }` while one is waiting. The roster does not include it. This page does not send mail.
+
+A bind lasts 30 days from the last successful join. After that, the old token stops working and the same nickname starts over.
 
 ## Prize
 

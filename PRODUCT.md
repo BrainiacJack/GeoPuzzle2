@@ -28,5 +28,6 @@ I want to create a new mobile application that combines traveling or maps with g
 - POST /api/play/daily grants one queued letter on an allowed weekday and rejects other weekdays.
 - After the quota, the board unlocks. Guesses can solve the phrase. A wrong guess increments misses.
 - The host may plant a prize with the trail. It stays out of every response until the player solves the phrase. Then the board includes it. A blank prize is omitted. The roster never includes it.
+- The same invite and nickname come back with no code within 48 hours of the last bind. After that, join returns no token until the player sends the return code for the parent email on the trail. The code stays off the player response and the roster. The host reads it. A bind older than 30 days does not return that player.
 
 Transcription: vowen-bridge. Profile: field-trail-game.
