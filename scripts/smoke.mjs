@@ -452,6 +452,81 @@ try {
   }
   playNow = '';
 
+  const badPin = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'BR',
+    lat: 41,
+    lng: -75,
+    radiusM: 40,
+  }, undefined, hostToken);
+  if (badPin.status !== 400 || containsSecret(badPin.raw, phrase) || containsSecret(badPin.raw, prize)) {
+    fail('A pin needs one letter, and the error must not include the phrase or the prize. Got ' + badPin.status + ' ' + badPin.raw);
+  }
+  const badPlace = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'N',
+    lat: 'north',
+    lng: -75,
+    radiusM: 40,
+  }, undefined, hostToken);
+  if (badPlace.status !== 400 || (badPlace.raw || '').toUpperCase().includes(phrase) || containsSecret(badPlace.raw, prize)) {
+    fail('A pin needs a real latitude, and the error must hide the phrase and the prize. Got ' + badPlace.status + ' ' + badPlace.raw);
+  }
+  const noHostPin = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'N',
+    lat: 41,
+    lng: -75,
+    radiusM: 40,
+  });
+  if (noHostPin.status !== 401 || (noHostPin.raw || '').toUpperCase().includes(phrase)) {
+    fail('Adding a pin without a host code must return 401. Got ' + noHostPin.status + ' ' + noHostPin.raw);
+  }
+  const foreignPin = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'N',
+    lat: 41,
+    lng: -75,
+    radiusM: 40,
+  }, undefined, kept.body.hostToken);
+  if (foreignPin.status !== 401 || (foreignPin.raw || '').toUpperCase().includes(phrase) || (foreignPin.raw || '').toUpperCase().includes('POND')) {
+    fail('A host code from another trail must not add a pin. Got ' + foreignPin.status + ' ' + foreignPin.raw);
+  }
+  const added = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'n',
+    lat: 41,
+    lng: -75,
+    radiusM: 40,
+  }, undefined, hostToken);
+  if (added.status !== 201 || !/^\d{20}$/.test(added.body?.pinId || '') || added.body?.letter || (added.raw || '').toUpperCase().includes(phrase) || containsSecret(added.raw, prize)) {
+    fail('POST /api/admin/pins must return 201 { pinId } and hide the letter, the phrase, and the prize. Got ' + added.status + ' ' + added.raw);
+  }
+  const addedByCo = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'X',
+    lat: 10,
+    lng: 10,
+    radiusM: 25,
+  }, undefined, coadmin.body.coAdminToken);
+  if (addedByCo.status !== 201 || !addedByCo.body?.pinId || addedByCo.body.pinId === added.body.pinId || (addedByCo.raw || '').toUpperCase().includes(phrase) || containsSecret(addedByCo.raw, prize)) {
+    fail('A co-parent must be able to add a different pin without the phrase or the prize. Got ' + addedByCo.status + ' ' + addedByCo.raw);
+  }
+  const pipBoard = await call('GET', '/api/play/board', undefined, pip.body.playerToken);
+  const waitingPin = (pipBoard.body?.pins || []).find((pin) => pin.lat === 41 && pin.lng === -75);
+  const coPin = (pipBoard.body?.pins || []).find((pin) => pin.lat === 10 && pin.lng === 10);
+  if (pipBoard.status !== 200 || pipBoard.body?.unlocked !== false || !waitingPin || waitingPin.claimed !== false || waitingPin.letter || waitingPin.id !== added.body.pinId || !coPin || coPin.letter || (pipBoard.raw || '').toUpperCase().includes(phrase) || containsSecret(pipBoard.raw, prize)) {
+    fail('The new pin must show on a locked board with no letter and no phrase. Got ' + pipBoard.raw);
+  }
+  const pipNear = await call('POST', '/api/play/claim', { lat: 41, lng: -75 }, pip.body.playerToken);
+  const pipAfter = await call('GET', '/api/play/board', undefined, pip.body.playerToken);
+  const claimedPin = (pipAfter.body?.pins || []).find((pin) => pin.id === added.body.pinId);
+  if (pipNear.status !== 200 || pipNear.body?.claimed !== true || pipNear.body?.letter !== 'N' || containsSecret(pipNear.raw, prize) || pipAfter.body?.unlocked !== false || claimedPin?.claimed !== true || claimedPin?.letter !== 'N' || (pipAfter.raw || '').toUpperCase().includes(phrase)) {
+    fail('Standing on the added pin must pocket N and keep the board locked. Got claim ' + pipNear.raw + ' board ' + pipAfter.raw);
+  } else {
+    console.log('pin added');
+  }
+
 } catch (err) {
   failed = true;
   if (!err || !err.smoke) {

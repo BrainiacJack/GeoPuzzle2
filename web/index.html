@@ -139,6 +139,29 @@
             <p id="recovery-note" role="status"></p>
             <p class="token" id="recovery-code" hidden></p>
           </form>
+          <form id="place-pin-form" method="post" action="/api/admin/pins" novalidate>
+            <h3>Add a pin</h3>
+            <p>Hide another letter on this trail. The word stays folded, and the pin starts unclaimed.</p>
+            <div class="pair">
+              <label for="extra-letter">Letter
+                <input id="extra-letter" name="letter" maxlength="1" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+              </label>
+              <label for="extra-radius">Radius in meters
+                <input id="extra-radius" name="radius" type="number" min="0" max="100000" value="80" required />
+              </label>
+            </div>
+            <div class="pair">
+              <label for="extra-lat">Latitude
+                <input id="extra-lat" name="lat" inputmode="decimal" autocomplete="off" required />
+              </label>
+              <label for="extra-lng">Longitude
+                <input id="extra-lng" name="lng" inputmode="decimal" autocomplete="off" required />
+              </label>
+            </div>
+            <p id="place-pin-error" class="alert" role="alert"></p>
+            <button type="submit" class="secondary" id="place-pin">Add a pin</button>
+            <p id="place-pin-note" role="status"></p>
+          </form>
           <button type="button" class="secondary" id="signout">Sign out</button>
         </div>
       </section>

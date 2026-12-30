@@ -180,6 +180,28 @@ function normalizeLetter(value) {
   return /^[A-Z]$/.test(text) ? text : '';
 }
 
+// Planting and adding a pin later share one check. The letter stays off the response.
+function parsePinFields(pin) {
+  if (!pin || typeof pin !== 'object' || Array.isArray(pin)) {
+    return { error: 'Each pin needs a letter and a place.' };
+  }
+  const letter = normalizeLetter(pin.letter);
+  if (!letter) return { error: 'Each pin needs one letter.' };
+  const lat = pin.lat;
+  const lng = pin.lng;
+  const radiusM = pin.radiusM;
+  if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
+    return { error: 'Latitude must be between -90 and 90.' };
+  }
+  if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+    return { error: 'Longitude must be between -180 and 180.' };
+  }
+  if (typeof radiusM !== 'number' || !Number.isFinite(radiusM) || radiusM < 0 || radiusM > 100000) {
+    return { error: 'Radius must be a distance in meters.' };
+  }
+  return { letter, lat, lng, radiusM };
+}
+
 function phraseLetters(phrase) {
   const set = new Set();
   for (const ch of phrase) {
@@ -233,24 +255,9 @@ function parseTrail(body) {
   const reserved = new Set();
   const pins = [];
   for (const pin of body.pins) {
-    if (!pin || typeof pin !== 'object' || Array.isArray(pin)) {
-      return { error: 'Each pin needs a letter and a place.' };
-    }
-    const letter = normalizeLetter(pin.letter);
-    if (!letter) return { error: 'Each pin needs one letter.' };
-    const lat = pin.lat;
-    const lng = pin.lng;
-    const radiusM = pin.radiusM;
-    if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
-      return { error: 'Latitude must be between -90 and 90.' };
-    }
-    if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
-      return { error: 'Longitude must be between -180 and 180.' };
-    }
-    if (typeof radiusM !== 'number' || !Number.isFinite(radiusM) || radiusM < 0 || radiusM > 100000) {
-      return { error: 'Radius must be a distance in meters.' };
-    }
-    pins.push({ id: mintId(reserved), letter, lat, lng, radiusM });
+    const fields = parsePinFields(pin);
+    if (fields.error) return fields;
+    pins.push({ id: mintId(reserved), ...fields });
   }
 
   if (!Array.isArray(body.weekdays)) {
@@ -432,6 +439,22 @@ async function createCoAdmin(req, res) {
     email,
   });
   sendJson(res, 201, { coAdminId, coAdminToken });
+}
+
+async function addPin(req, res) {
+  const body = await readJson(req);
+  const trailId = typeof body.trailId === 'string' ? body.trailId.trim() : '';
+  if (!trailId) return sendJson(res, 400, { error: 'Name the trail.' });
+  const session = requireHost(req, res, trailId);
+  if (!session) return;
+  const fields = parsePinFields(body);
+  if (fields.error) return sendJson(res, 400, { error: fields.error });
+  if (session.trail.pins.length >= 100) {
+    return sendJson(res, 422, { error: 'This trail already has enough pins.' });
+  }
+  const pin = { id: mintId(), letter: fields.letter, lat: fields.lat, lng: fields.lng, radiusM: fields.radiusM };
+  session.trail.pins.push(pin);
+  sendJson(res, 201, { pinId: pin.id });
 }
 
 async function createTrail(req, res) {
@@ -688,6 +711,7 @@ const methods = {
   '/api/admin/session': 'GET',
   '/api/admin/progress': 'GET',
   '/api/admin/co-admins': 'POST',
+  '/api/admin/pins': 'POST',
   '/api/admin/recovery': 'POST',
   '/api/play/join': 'POST',
   '/api/play/board': 'GET',
@@ -723,6 +747,7 @@ async function handle(req, res) {
   if (pathname === '/api/admin/session' && req.method === 'GET') return getSession(req, res);
   if (pathname === '/api/admin/progress' && req.method === 'GET') return getProgress(req, res, url);
   if (pathname === '/api/admin/co-admins' && req.method === 'POST') return createCoAdmin(req, res);
+  if (pathname === '/api/admin/pins' && req.method === 'POST') return addPin(req, res);
   if (pathname === '/api/admin/recovery' && req.method === 'POST') return readRecovery(req, res);
   if (pathname === '/api/play/join' && req.method === 'POST') return joinTrail(req, res);
   if (pathname === '/api/play/board' && req.method === 'GET') return getBoard(req, res);

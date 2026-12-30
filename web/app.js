@@ -34,6 +34,14 @@ const recoveryError = document.querySelector('#recovery-error');
 const recoveryButton = document.querySelector('#read-recovery');
 const recoveryNote = document.querySelector('#recovery-note');
 const recoveryCode = document.querySelector('#recovery-code');
+const placePinForm = document.querySelector('#place-pin-form');
+const placePinButton = document.querySelector('#place-pin');
+const placePinError = document.querySelector('#place-pin-error');
+const placePinNote = document.querySelector('#place-pin-note');
+const extraLetter = document.querySelector('#extra-letter');
+const extraRadius = document.querySelector('#extra-radius');
+const extraLat = document.querySelector('#extra-lat');
+const extraLng = document.querySelector('#extra-lng');
 const returnCodeLabel = document.querySelector('#return-code-label');
 const returnCodeInput = document.querySelector('#return-code');
 
@@ -261,6 +269,11 @@ function clearRecoveryReveal() {
   recoveryCode.hidden = true;
 }
 
+function clearPlacePin() {
+  placePinError.textContent = '';
+  placePinNote.textContent = '';
+}
+
 function renderProgress(data) {
   const players = Array.isArray(data?.players) ? data.players : [];
   const counts = data?.counts || {};
@@ -323,6 +336,7 @@ async function adoptHost(token) {
   showRosterShell(hostRole, data.email);
   clearCoadminReveal();
   clearRecoveryReveal();
+  clearPlacePin();
   await loadProgress();
   return true;
 }
@@ -331,6 +345,7 @@ function dropHost(message) {
   hostToken = '';
   sessionStorage.removeItem('gp2-host-token');
   clearRecoveryReveal();
+  clearPlacePin();
   roster.hidden = true;
   hostSignin.hidden = false;
   if (message) signinError.textContent = message;
@@ -420,6 +435,45 @@ recoveryForm.addEventListener('submit', async (event) => {
   recoveryCode.textContent = data.code;
   recoveryCode.hidden = false;
   flash(recoveryNote);
+});
+
+placePinForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  placePinError.textContent = '';
+  placePinNote.textContent = '';
+  const letter = extraLetter.value.trim().toUpperCase();
+  const lat = Number(extraLat.value);
+  const lng = Number(extraLng.value);
+  const radiusM = Number(extraRadius.value);
+  if (!/^[A-Z]$/.test(letter)) {
+    placePinError.textContent = 'Each pin needs one letter.';
+    return;
+  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(radiusM)) {
+    placePinError.textContent = 'Enter a latitude, a longitude, and a radius.';
+    return;
+  }
+  const trailId = sessionStorage.getItem('gp2-host-trail') || '';
+  setBusy(placePinButton, true, 'Adding');
+  const { status, data } = await api('POST', '/api/admin/pins', {
+    trailId,
+    letter,
+    lat,
+    lng,
+    radiusM,
+  }, undefined, hostToken);
+  setBusy(placePinButton, false, 'Add a pin');
+  if (status === 401) return dropHost('That host code is no longer signed in.');
+  if (status !== 201 || !data?.pinId) {
+    placePinError.textContent = data?.error || 'The pin was not added.';
+    return;
+  }
+  extraLetter.value = '';
+  extraLat.value = '';
+  extraLng.value = '';
+  extraRadius.value = '80';
+  placePinNote.textContent = 'Pin added. It starts unclaimed.';
+  flash(placePinNote);
 });
 
 document.querySelector('#copy-host').addEventListener('click', async () => {
