@@ -160,28 +160,34 @@ function forgetIfExpired(player, now) {
   return true;
 }
 
+// Prize, place, phrase, and nickname all store a single gap between words.
+function collapseSpaces(value) {
+  return value.trim().replace(/\s+/g, ' ');
+}
+
 function normalizePhrase(phrase) {
   if (typeof phrase !== 'string') return '';
-  return phrase.trim().replace(/\s+/g, ' ').toUpperCase();
+  return collapseSpaces(phrase).toUpperCase();
+}
+
+// A short note the host plants. Blank and whitespace-only notes are stored as ''.
+function parseNote(value, max, notWords, tooLong) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') return { error: notWords };
+  const text = collapseSpaces(value);
+  if (!text) return '';
+  if (text.length > max) return { error: tooLong };
+  return text;
 }
 
 // The prize is a note the host plants, not a payment. Blank is allowed.
 function parsePrize(value) {
-  if (value == null || value === '') return '';
-  if (typeof value !== 'string') return { error: 'The prize must be words.' };
-  const prize = value.trim().replace(/\s+/g, ' ');
-  if (prize.length > 120) return { error: 'Keep the prize to 120 characters.' };
-  return prize;
+  return parseNote(value, 120, 'The prize must be words.', 'Keep the prize to 120 characters.');
 }
 
 // A place is the name of the spot. Blank is allowed. It is not the letter.
 function parsePlace(value) {
-  if (value == null || value === '') return '';
-  if (typeof value !== 'string') return { error: 'The place must be words.' };
-  const place = value.trim().replace(/\s+/g, ' ');
-  if (!place) return '';
-  if (place.length > 40) return { error: 'Keep the place to 40 characters.' };
-  return place;
+  return parseNote(value, 40, 'The place must be words.', 'Keep the place to 40 characters.');
 }
 
 // The board shows the place before the letter is earned, so the name cannot carry the secret.
@@ -544,7 +550,7 @@ async function createTrail(req, res) {
 }
 
 function nicknameKey(value) {
-  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+  return collapseSpaces(value).toLowerCase();
 }
 
 // A nickname match inside 48 hours and a correct return code refresh the same session.
@@ -566,7 +572,7 @@ function findPlayerByNickname(trailId, nickname) {
 async function joinTrail(req, res) {
   const body = await readJson(req);
   const inviteToken = typeof body.inviteToken === 'string' ? body.inviteToken.trim() : '';
-  const nickname = typeof body.nickname === 'string' ? body.nickname.trim().replace(/\s+/g, ' ') : '';
+  const nickname = typeof body.nickname === 'string' ? collapseSpaces(body.nickname) : '';
   const trailId = invites.get(inviteToken);
   const trail = trailId ? trails.get(trailId) : undefined;
   if (!trail) {
@@ -620,7 +626,7 @@ async function joinTrail(req, res) {
 async function readRecovery(req, res) {
   const body = await readJson(req);
   const trailId = typeof body.trailId === 'string' ? body.trailId.trim() : '';
-  const nickname = typeof body.nickname === 'string' ? body.nickname.trim().replace(/\s+/g, ' ') : '';
+  const nickname = typeof body.nickname === 'string' ? collapseSpaces(body.nickname) : '';
   if (!trailId) return sendJson(res, 400, { error: 'Name the trail.' });
   const session = requireHost(req, res, trailId);
   if (!session) return;
