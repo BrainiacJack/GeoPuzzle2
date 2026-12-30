@@ -44,6 +44,13 @@ const radiusMeters = document.querySelector('#radius-meters');
 const radiusError = document.querySelector('#radius-error');
 const radiusButton = document.querySelector('#save-radius');
 const radiusNote = document.querySelector('#radius-note');
+const moveForm = document.querySelector('#move-form');
+const movePin = document.querySelector('#move-pin');
+const moveLat = document.querySelector('#move-lat');
+const moveLng = document.querySelector('#move-lng');
+const moveError = document.querySelector('#move-error');
+const moveButton = document.querySelector('#save-move');
+const moveNote = document.querySelector('#move-note');
 const extraLetter = document.querySelector('#extra-letter');
 const extraPlace = document.querySelector('#extra-place');
 const extraRadius = document.querySelector('#extra-radius');
@@ -291,41 +298,60 @@ function circleLabel(pin, index) {
   return `${where}, ${meters}`;
 }
 
-function renderCircles(pins) {
-  hostPins = Array.isArray(pins) ? pins : [];
-  const previous = radiusPin.value;
-  radiusPin.replaceChildren();
+function fillCircleSelect(select, previous) {
+  select.replaceChildren();
   if (!hostPins.length) {
     const option = document.createElement('option');
     option.value = '';
     option.textContent = 'No circles yet';
-    radiusPin.append(option);
-    radiusPin.disabled = true;
-    radiusMeters.disabled = true;
-    radiusButton.disabled = true;
-    radiusMeters.value = '';
-    return;
+    select.append(option);
+    select.disabled = true;
+    return '';
   }
-  radiusPin.disabled = false;
-  radiusMeters.disabled = false;
-  radiusButton.disabled = false;
+  select.disabled = false;
   hostPins.forEach((pin, index) => {
     const option = document.createElement('option');
     option.value = pin.id;
     option.textContent = circleLabel(pin, index);
-    radiusPin.append(option);
+    select.append(option);
   });
   const keep = hostPins.find((pin) => pin.id === previous);
-  radiusPin.value = keep ? keep.id : hostPins[0].id;
-  if (document.activeElement !== radiusMeters) {
-    const selected = hostPins.find((pin) => pin.id === radiusPin.value);
+  select.value = keep ? keep.id : hostPins[0].id;
+  return select.value;
+}
+
+function renderCircles(pins) {
+  hostPins = Array.isArray(pins) ? pins : [];
+  const empty = hostPins.length === 0;
+  const radiusId = fillCircleSelect(radiusPin, radiusPin.value);
+  radiusMeters.disabled = empty;
+  radiusButton.disabled = empty;
+  if (empty) radiusMeters.value = '';
+  else if (document.activeElement !== radiusMeters) {
+    const selected = hostPins.find((pin) => pin.id === radiusId);
     if (selected) radiusMeters.value = String(selected.radiusM);
+  }
+  const movedId = fillCircleSelect(movePin, movePin.value);
+  moveLat.disabled = empty;
+  moveLng.disabled = empty;
+  moveButton.disabled = empty;
+  if (empty) {
+    moveLat.value = '';
+    moveLng.value = '';
+  } else if (document.activeElement !== moveLat && document.activeElement !== moveLng) {
+    const selected = hostPins.find((pin) => pin.id === movedId);
+    if (selected) {
+      moveLat.value = String(selected.lat);
+      moveLng.value = String(selected.lng);
+    }
   }
 }
 
 function clearRadiusReveal() {
   radiusError.textContent = '';
   radiusNote.textContent = '';
+  moveError.textContent = '';
+  moveNote.textContent = '';
   renderCircles([]);
 }
 
@@ -574,6 +600,54 @@ radiusForm.addEventListener('submit', async (event) => {
   }
   radiusNote.textContent = `Saved. Players must stand within ${data.radiusM} meters. The letter stays folded.`;
   flash(radiusNote);
+  await loadProgress();
+});
+
+movePin.addEventListener('change', () => {
+  const pin = hostPins.find((item) => item.id === movePin.value);
+  if (!pin) return;
+  moveLat.value = String(pin.lat);
+  moveLng.value = String(pin.lng);
+  moveError.textContent = '';
+});
+
+moveForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  moveError.textContent = '';
+  moveNote.textContent = '';
+  const pinId = movePin.value.trim();
+  const latText = moveLat.value.trim();
+  const lngText = moveLng.value.trim();
+  if (!pinId) {
+    moveError.textContent = 'Choose a circle.';
+    return;
+  }
+  if (!latText || !lngText) {
+    moveError.textContent = 'Enter a latitude and a longitude.';
+    return;
+  }
+  const lat = Number(latText);
+  const lng = Number(lngText);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+    moveError.textContent = 'Latitude must be between -90 and 90, and longitude between -180 and 180.';
+    return;
+  }
+  const trailId = sessionStorage.getItem('gp2-host-trail') || '';
+  setBusy(moveButton, true, 'Saving');
+  const { status, data } = await api('POST', '/api/admin/pins/move', {
+    trailId,
+    pinId,
+    lat,
+    lng,
+  }, undefined, hostToken);
+  setBusy(moveButton, false, 'Save the spot');
+  if (status === 401) return dropHost('That host code is no longer signed in.');
+  if (status !== 200 || data?.pinId !== pinId || data?.lat !== lat || data?.lng !== lng) {
+    moveError.textContent = data?.error || 'The spot was not saved.';
+    return;
+  }
+  moveNote.textContent = `Saved. The circle now stands at ${data.lat}, ${data.lng}. The letter stays folded.`;
+  flash(moveNote);
   await loadProgress();
 });
 

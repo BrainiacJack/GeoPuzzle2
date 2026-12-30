@@ -185,6 +185,26 @@
             <button type="submit" class="secondary" id="save-radius" disabled>Save the radius</button>
             <p id="radius-note" role="status"></p>
           </form>
+          <form id="move-form" method="post" action="/api/admin/pins/move" novalidate>
+            <h3>Move a pin</h3>
+            <p>Put this circle on a different spot. The letter stays folded.</p>
+            <label for="move-pin">Circle
+              <select id="move-pin" name="pinId" required disabled>
+                <option value="">No circles yet</option>
+              </select>
+            </label>
+            <div class="pair">
+              <label for="move-lat">Latitude
+                <input id="move-lat" name="lat" inputmode="decimal" autocomplete="off" required disabled />
+              </label>
+              <label for="move-lng">Longitude
+                <input id="move-lng" name="lng" inputmode="decimal" autocomplete="off" required disabled />
+              </label>
+            </div>
+            <p id="move-error" class="alert" role="alert"></p>
+            <button type="submit" class="secondary" id="save-move" disabled>Save the spot</button>
+            <p id="move-note" role="status"></p>
+          </form>
           <button type="button" class="secondary" id="signout">Sign out</button>
         </div>
       </section>
