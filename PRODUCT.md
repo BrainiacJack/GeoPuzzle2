@@ -30,5 +30,6 @@ I want to create a new mobile application that combines traveling or maps with g
 - The host may plant a prize with the trail. It stays out of every response until the player solves the phrase. Then the board includes it. A blank prize is omitted. The roster never includes it.
 - The same invite and nickname come back with no code within 48 hours of the last bind. After that, join returns no token until the player sends the return code for the parent email on the trail. The code stays off the player response and the roster. The host reads it. A bind older than 30 days does not return that player.
 - The host may add a pin to a planted trail. The response is the pin id only. It does not contain the phrase or the prize. The pin shows on the player board as unclaimed, and a coordinate on it claims its letter. A host code for another trail cannot add it.
+- The host may name a pin with a place. The place shows on the player board while that pin's letter stays hidden. Claiming the pin returns the letter and the place. A blank place is omitted. Planting a trail and adding a pin do not return the place, the phrase, or the prize. A place that repeats the phrase or the prize is refused. A host code for another trail cannot add the pin.
 
 Transcription: vowen-bridge. Profile: field-trail-game.

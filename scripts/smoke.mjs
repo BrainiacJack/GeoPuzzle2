@@ -527,6 +527,115 @@ try {
     console.log('pin added');
   }
 
+  const namedTrail = await call('POST', '/api/admin/trails', {
+    phrase: 'MOTH',
+    prize: 'Stickers',
+    letterQuota: 2,
+    missLimit: 3,
+    pins: [{ letter: 'm', lat: 5, lng: 5, radiusM: 25, place: '  The   stump ' }],
+    weekdays: [],
+    dailyQueue: [],
+  });
+  if (namedTrail.status !== 201 || !namedTrail.body?.inviteToken || namedTrail.body?.place || (namedTrail.raw || '').includes('The stump') || (namedTrail.raw || '').toUpperCase().includes('MOTH') || containsSecret(namedTrail.raw, 'Stickers')) {
+    fail('Planting a named pin must hide the place, the phrase, and the prize. Got ' + namedTrail.status + ' ' + namedTrail.raw);
+  }
+  const ada = await call('POST', '/api/play/join', { inviteToken: namedTrail.body.inviteToken, nickname: 'Ada' });
+  const adaBoard = await call('GET', '/api/play/board', undefined, ada.body?.playerToken);
+  const stump = (adaBoard.body?.pins || [])[0];
+  if (ada.status !== 201 || adaBoard.status !== 200 || adaBoard.body?.unlocked !== false || stump?.place !== 'The stump' || stump?.claimed !== false || stump?.letter || (adaBoard.raw || '').toUpperCase().includes('MOTH') || containsSecret(adaBoard.raw, 'Stickers')) {
+    fail('A locked board must show the place and hide the letter, the phrase, and the prize. Got ' + adaBoard.raw);
+  }
+  const adaClaim = await call('POST', '/api/play/claim', { lat: 5, lng: 5 }, ada.body.playerToken);
+  const adaAfter = await call('GET', '/api/play/board', undefined, ada.body.playerToken);
+  const stumpAfter = (adaAfter.body?.pins || [])[0];
+  if (adaClaim.status !== 200 || adaClaim.body?.claimed !== true || adaClaim.body?.letter !== 'M' || adaClaim.body?.place !== 'The stump' || containsSecret(adaClaim.raw, 'Stickers') || (adaClaim.raw || '').toUpperCase().includes('MOTH') || adaAfter.body?.unlocked !== false || stumpAfter?.letter !== 'M' || stumpAfter?.place !== 'The stump' || (adaAfter.raw || '').toUpperCase().includes('MOTH') || containsSecret(adaAfter.raw, 'Stickers')) {
+    fail('Claiming a named pin must return the letter and the place and keep the board locked. Got claim ' + adaClaim.raw + ' board ' + adaAfter.raw);
+  }
+
+  const leakedPlace = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'Q',
+    lat: 42,
+    lng: -76,
+    radiusM: 20,
+    place: 'old barn',
+  }, undefined, hostToken);
+  if (leakedPlace.status !== 400 || (leakedPlace.raw || '').toUpperCase().includes(phrase) || containsSecret(leakedPlace.raw, prize) || (leakedPlace.raw || '').toLowerCase().includes('old barn')) {
+    fail('A place that repeats the phrase must be refused without echoing it. Got ' + leakedPlace.status + ' ' + leakedPlace.raw);
+  }
+  const leakedPrizePlace = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'Q',
+    lat: 42,
+    lng: -76,
+    radiusM: 20,
+    place: 'Ice cream stand',
+  }, undefined, hostToken);
+  if (leakedPrizePlace.status !== 400 || containsSecret(leakedPrizePlace.raw, prize) || (leakedPrizePlace.raw || '').toUpperCase().includes(phrase)) {
+    fail('A place that repeats the prize must be refused without echoing it. Got ' + leakedPrizePlace.status + ' ' + leakedPrizePlace.raw);
+  }
+  const placeNotWords = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'Q',
+    lat: 42,
+    lng: -76,
+    radiusM: 20,
+    place: 9,
+  }, undefined, hostToken);
+  if (placeNotWords.status !== 400 || (placeNotWords.raw || '').toUpperCase().includes(phrase) || containsSecret(placeNotWords.raw, prize)) {
+    fail('A place must be words, and the error must hide the phrase and the prize. Got ' + placeNotWords.status + ' ' + placeNotWords.raw);
+  }
+  const placeTooLong = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'Q',
+    lat: 42,
+    lng: -76,
+    radiusM: 20,
+    place: 'x'.repeat(41),
+  }, undefined, hostToken);
+  if (placeTooLong.status !== 400 || containsSecret(placeTooLong.raw, prize) || (placeTooLong.raw || '').toUpperCase().includes(phrase)) {
+    fail('A place longer than 40 characters must return 400. Got ' + placeTooLong.status + ' ' + placeTooLong.raw);
+  }
+  const oak = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'Q',
+    lat: 42,
+    lng: -76,
+    radiusM: 20,
+    place: '  the   oak  ',
+  }, undefined, hostToken);
+  if (oak.status !== 201 || !/^\d{20}$/.test(oak.body?.pinId || '') || oak.body?.place || oak.body?.letter || (oak.raw || '').toLowerCase().includes('oak') || (oak.raw || '').toUpperCase().includes(phrase) || containsSecret(oak.raw, prize)) {
+    fail('Adding a named pin must return the pin id only. Got ' + oak.status + ' ' + oak.raw);
+  }
+  const blankPlace = await call('POST', '/api/admin/pins', {
+    trailId: created.body.trailId,
+    letter: 'Y',
+    lat: 43,
+    lng: -77,
+    radiusM: 15,
+    place: '   ',
+  }, undefined, hostToken);
+  if (blankPlace.status !== 201 || blankPlace.body?.place || (blankPlace.raw || '').toUpperCase().includes(phrase) || containsSecret(blankPlace.raw, prize)) {
+    fail('A blank place must stay off the add response. Got ' + blankPlace.status + ' ' + blankPlace.raw);
+  }
+  const nim = await call('POST', '/api/play/join', { inviteToken: created.body.inviteToken, nickname: 'Nim' });
+  const nimBoard = await call('GET', '/api/play/board', undefined, nim.body?.playerToken);
+  const oakPin = (nimBoard.body?.pins || []).find((pin) => pin.lat === 42 && pin.lng === -76);
+  const blankPin = (nimBoard.body?.pins || []).find((pin) => pin.lat === 43 && pin.lng === -77);
+  if (nim.status !== 201 || nimBoard.body?.unlocked !== false || oakPin?.place !== 'the oak' || oakPin?.claimed !== false || oakPin?.letter || oakPin?.id !== oak.body.pinId || !blankPin || blankPin.place || blankPin.letter || (nimBoard.raw || '').toUpperCase().includes(phrase) || containsSecret(nimBoard.raw, prize)) {
+    fail('The named pin must show the place with no letter, and a blank place must be omitted. Got ' + nimBoard.raw);
+  }
+  const nimOak = await call('POST', '/api/play/claim', { lat: 42, lng: -76 }, nim.body.playerToken);
+  const nimBlank = await call('POST', '/api/play/claim', { lat: 43, lng: -77 }, nim.body.playerToken);
+  const nimAfter = await call('GET', '/api/play/board', undefined, nim.body.playerToken);
+  const oakAfter = (nimAfter.body?.pins || []).find((pin) => pin.id === oak.body.pinId);
+  const blankAfter = (nimAfter.body?.pins || []).find((pin) => pin.id === blankPlace.body.pinId);
+  if (nimOak.status !== 200 || nimOak.body?.letter !== 'Q' || nimOak.body?.place !== 'the oak' || containsSecret(nimOak.raw, prize) || (nimOak.raw || '').toUpperCase().includes(phrase) || nimBlank.status !== 200 || nimBlank.body?.letter !== 'Y' || nimBlank.body?.place || nimAfter.body?.unlocked !== false || oakAfter?.place !== 'the oak' || oakAfter?.letter !== 'Q' || blankAfter?.place || blankAfter?.letter !== 'Y' || (nimAfter.raw || '').toUpperCase().includes(phrase) || containsSecret(nimAfter.raw, prize)) {
+    fail('Claiming the oak must return the place, and a blank place must stay omitted. Got oak ' + nimOak.raw + ' blank ' + nimBlank.raw + ' board ' + nimAfter.raw);
+  } else {
+    console.log('place named');
+  }
+
 } catch (err) {
   failed = true;
   if (!err || !err.smoke) {

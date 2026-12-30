@@ -39,6 +39,7 @@ const placePinButton = document.querySelector('#place-pin');
 const placePinError = document.querySelector('#place-pin-error');
 const placePinNote = document.querySelector('#place-pin-note');
 const extraLetter = document.querySelector('#extra-letter');
+const extraPlace = document.querySelector('#extra-place');
 const extraRadius = document.querySelector('#extra-radius');
 const extraLat = document.querySelector('#extra-lat');
 const extraLng = document.querySelector('#extra-lng');
@@ -133,7 +134,7 @@ function refreshRemoveButtons() {
     const button = row.querySelector('.remove-pin');
     button.hidden = rows.length === 1;
     button.onclick = () => {
-      row.remove();
+      (row.closest('.pin-block') || row).remove();
       refreshRemoveButtons();
     };
   }
@@ -211,6 +212,7 @@ hostForm.addEventListener('submit', async (event) => {
     lat: Number(row.querySelector('[name="lat"]').value),
     lng: Number(row.querySelector('[name="lng"]').value),
     radiusM: Number(row.querySelector('[name="radius"]').value),
+    place: (row.closest('.pin-block')?.querySelector('[name="place"]')?.value || '').trim(),
   }));
   if (pins.some((pin) => !/^[A-Z]$/.test(pin.letter))) {
     hostError.textContent = 'Each pin needs one letter.';
@@ -442,6 +444,7 @@ placePinForm.addEventListener('submit', async (event) => {
   placePinError.textContent = '';
   placePinNote.textContent = '';
   const letter = extraLetter.value.trim().toUpperCase();
+  const place = extraPlace.value.trim();
   const lat = Number(extraLat.value);
   const lng = Number(extraLng.value);
   const radiusM = Number(extraRadius.value);
@@ -458,6 +461,7 @@ placePinForm.addEventListener('submit', async (event) => {
   const { status, data } = await api('POST', '/api/admin/pins', {
     trailId,
     letter,
+    place,
     lat,
     lng,
     radiusM,
@@ -469,6 +473,7 @@ placePinForm.addEventListener('submit', async (event) => {
     return;
   }
   extraLetter.value = '';
+  extraPlace.value = '';
   extraLat.value = '';
   extraLng.value = '';
   extraRadius.value = '80';
@@ -571,6 +576,13 @@ function showLetterFound(letter, sentence) {
   flash(letterFound);
 }
 
+function claimSentence(data, walked) {
+  if (data?.place) return `You unlocked ${data.place}. The letter is ${data.letter}.`;
+  return walked
+    ? `You walked into a pin. The letter is ${data.letter}.`
+    : `Pocketed the letter ${data.letter}.`;
+}
+
 function stopWatch() {
   if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
   watchId = null;
@@ -622,7 +634,7 @@ async function pocketIfInside(options = {}) {
       return;
     }
     if (status === 200 && data?.claimed) {
-      const sentence = `You walked into a pin. The letter is ${data.letter}.`;
+      const sentence = claimSentence(data, true);
       watchNote.textContent = sentence;
       pocketNote.textContent = sentence;
       showLetterFound(data.letter, sentence);
@@ -672,7 +684,7 @@ claimForm.addEventListener('submit', async (event) => {
   setBusy(pocketButton, false, 'Pocket the letter');
   if (status === 401) return dropSession();
   if (status === 200 && data?.claimed) {
-    const sentence = `Pocketed the letter ${data.letter}.`;
+    const sentence = claimSentence(data, false);
     pocketNote.textContent = sentence;
     showLetterFound(data.letter, sentence);
     flash(pocketNote);
@@ -751,7 +763,10 @@ function renderBoard(board) {
   }
   pins.forEach((pin, index) => {
     const item = document.createElement('li');
-    let text = `Pin ${index + 1}. ${pin.claimed ? `Pocketed ${pin.letter}` : 'Not pocketed'}.`;
+    const place = typeof pin.place === 'string' && pin.place.trim() ? pin.place.trim() : '';
+    let text = place
+      ? `${place}. ${pin.claimed ? `Pocketed ${pin.letter}` : 'Not pocketed'}.`
+      : `Pin ${index + 1}. ${pin.claimed ? `Pocketed ${pin.letter}` : 'Not pocketed'}.`;
     if (here && Number.isFinite(pin.lat) && Number.isFinite(pin.lng)) {
       const meters = Math.round(haversineMeters(here.lat, here.lng, pin.lat, pin.lng));
       text += ` About ${meters} meters from you.`;
@@ -761,7 +776,7 @@ function renderBoard(board) {
     link.href = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(pin.lat)}&mlon=${encodeURIComponent(pin.lng)}#map=18/${pin.lat}/${pin.lng}`;
     link.target = '_blank';
     link.rel = 'noreferrer';
-    link.textContent = 'Open the map';
+    link.textContent = place ? `Open the map for ${place}` : 'Open the map';
     item.append(' ', link);
     pinList.append(item);
   });

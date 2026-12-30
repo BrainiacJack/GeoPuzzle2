@@ -174,6 +174,25 @@ function parsePrize(value) {
   return prize;
 }
 
+// A place is the name of the spot. Blank is allowed. It is not the letter.
+function parsePlace(value) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') return { error: 'The place must be words.' };
+  const place = value.trim().replace(/\s+/g, ' ');
+  if (!place) return '';
+  if (place.length > 40) return { error: 'Keep the place to 40 characters.' };
+  return place;
+}
+
+// The board shows the place before the letter is earned, so the name cannot carry the secret.
+function placeRevealsSecret(place, secret) {
+  if (!place || typeof secret !== 'string') return false;
+  const needle = secret.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (needle.length < 2) return false;
+  const hay = place.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return hay.includes(needle);
+}
+
 function normalizeLetter(value) {
   if (typeof value !== 'string') return '';
   const text = value.trim().toUpperCase();
@@ -199,7 +218,9 @@ function parsePinFields(pin) {
   if (typeof radiusM !== 'number' || !Number.isFinite(radiusM) || radiusM < 0 || radiusM > 100000) {
     return { error: 'Radius must be a distance in meters.' };
   }
-  return { letter, lat, lng, radiusM };
+  const place = parsePlace(pin.place);
+  if (typeof place !== 'string') return place;
+  return { letter, lat, lng, radiusM, place };
 }
 
 function phraseLetters(phrase) {
@@ -257,6 +278,9 @@ function parseTrail(body) {
   for (const pin of body.pins) {
     const fields = parsePinFields(pin);
     if (fields.error) return fields;
+    if (placeRevealsSecret(fields.place, phrase) || placeRevealsSecret(fields.place, prize)) {
+      return { error: 'Name the place without the hidden words.' };
+    }
     pins.push({ id: mintId(reserved), ...fields });
   }
 
@@ -316,6 +340,7 @@ function snapshot(trail, player) {
         radiusM: pin.radiusM,
         claimed,
       };
+      if (pin.place) row.place = pin.place;
       if (claimed) row.letter = pin.letter;
       return row;
     }),
@@ -449,10 +474,20 @@ async function addPin(req, res) {
   if (!session) return;
   const fields = parsePinFields(body);
   if (fields.error) return sendJson(res, 400, { error: fields.error });
+  if (placeRevealsSecret(fields.place, session.trail.phrase) || placeRevealsSecret(fields.place, session.trail.prize)) {
+    return sendJson(res, 400, { error: 'Name the place without the hidden words.' });
+  }
   if (session.trail.pins.length >= 100) {
     return sendJson(res, 422, { error: 'This trail already has enough pins.' });
   }
-  const pin = { id: mintId(), letter: fields.letter, lat: fields.lat, lng: fields.lng, radiusM: fields.radiusM };
+  const pin = {
+    id: mintId(),
+    letter: fields.letter,
+    lat: fields.lat,
+    lng: fields.lng,
+    radiusM: fields.radiusM,
+    place: fields.place,
+  };
   session.trail.pins.push(pin);
   sendJson(res, 201, { pinId: pin.id });
 }
@@ -604,7 +639,9 @@ async function claimPin(req, res) {
   player.claimedPinIds.add(best.id);
   player.collected.push(best.letter);
   player.pickups += 1;
-  sendJson(res, 200, { claimed: true, letter: best.letter });
+  const claimedBody = { claimed: true, letter: best.letter };
+  if (best.place) claimedBody.place = best.place;
+  sendJson(res, 200, claimedBody);
 }
 
 // Opening the trail and the catch-up route share one queue. A weekday pays once per player.
