@@ -705,29 +705,36 @@ function serveFile(res, fileName, type, base = webRoot) {
   sendBody(res, 200, fs.readFileSync(path.join(base, fileName)), type);
 }
 
-const methods = {
-  '/api/health': 'GET',
-  '/api/admin/trails': 'POST',
-  '/api/admin/session': 'GET',
-  '/api/admin/progress': 'GET',
-  '/api/admin/co-admins': 'POST',
-  '/api/admin/pins': 'POST',
-  '/api/admin/recovery': 'POST',
-  '/api/play/join': 'POST',
-  '/api/play/board': 'GET',
-  '/api/play/claim': 'POST',
-  '/api/play/daily': 'POST',
-  '/api/play/open': 'POST',
-  '/api/play/guess': 'POST',
-};
+// One entry owns the verb and the handler. A wrong verb still returns that verb in Allow.
+const apiRoutes = new Map([
+  ['GET /api/health', (_req, res) => sendJson(res, 200, { ok: true, name: productName() })],
+  ['POST /api/admin/trails', createTrail],
+  ['GET /api/admin/session', getSession],
+  ['GET /api/admin/progress', getProgress],
+  ['POST /api/admin/co-admins', createCoAdmin],
+  ['POST /api/admin/pins', addPin],
+  ['POST /api/admin/recovery', readRecovery],
+  ['POST /api/play/join', joinTrail],
+  ['GET /api/play/board', getBoard],
+  ['POST /api/play/claim', claimPin],
+  ['POST /api/play/daily', claimDaily],
+  ['POST /api/play/open', openTrail],
+  ['POST /api/play/guess', guessLetter],
+]);
+
+function allowedVerbs(pathname) {
+  const verbs = [];
+  for (const key of apiRoutes.keys()) {
+    const splitAt = key.indexOf(' ');
+    if (key.slice(splitAt + 1) === pathname) verbs.push(key.slice(0, splitAt));
+  }
+  return verbs;
+}
 
 async function handle(req, res) {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
   const pathname = url.pathname;
 
-  if (req.method === 'GET' && pathname === '/api/health') {
-    return sendJson(res, 200, { ok: true, name: productName() });
-  }
   if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) return serveHome(res);
   if (req.method === 'GET' && pathname === '/styles.css') {
     return serveFile(res, 'styles.css', 'text/css; charset=utf-8');
@@ -743,21 +750,13 @@ async function handle(req, res) {
     res.end();
     return;
   }
-  if (pathname === '/api/admin/trails' && req.method === 'POST') return createTrail(req, res);
-  if (pathname === '/api/admin/session' && req.method === 'GET') return getSession(req, res);
-  if (pathname === '/api/admin/progress' && req.method === 'GET') return getProgress(req, res, url);
-  if (pathname === '/api/admin/co-admins' && req.method === 'POST') return createCoAdmin(req, res);
-  if (pathname === '/api/admin/pins' && req.method === 'POST') return addPin(req, res);
-  if (pathname === '/api/admin/recovery' && req.method === 'POST') return readRecovery(req, res);
-  if (pathname === '/api/play/join' && req.method === 'POST') return joinTrail(req, res);
-  if (pathname === '/api/play/board' && req.method === 'GET') return getBoard(req, res);
-  if (pathname === '/api/play/claim' && req.method === 'POST') return claimPin(req, res);
-  if (pathname === '/api/play/daily' && req.method === 'POST') return claimDaily(req, res);
-  if (pathname === '/api/play/open' && req.method === 'POST') return openTrail(req, res);
-  if (pathname === '/api/play/guess' && req.method === 'POST') return guessLetter(req, res);
 
-  if (methods[pathname] && req.method !== methods[pathname]) {
-    res.setHeader('allow', methods[pathname]);
+  const handler = apiRoutes.get(`${req.method} ${pathname}`);
+  if (handler) return handler(req, res, url);
+
+  const verbs = allowedVerbs(pathname);
+  if (verbs.length) {
+    res.setHeader('allow', verbs.join(', '));
     return sendJson(res, 405, { error: 'Method not allowed.' });
   }
   sendJson(res, 404, { error: 'Not found.' });
