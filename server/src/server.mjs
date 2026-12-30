@@ -489,6 +489,14 @@ function nicknameKey(value) {
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+// A nickname match inside 48 hours and a correct return code refresh the same session.
+function sendReturning(res, player, now) {
+  player.boundAt = now;
+  player.expiresAt = now + SESSION_MS;
+  player.recoveryCode = '';
+  sendJson(res, 200, { playerToken: player.token, returning: true, nickname: player.nickname });
+}
+
 function findPlayerByNickname(trailId, nickname) {
   const key = nicknameKey(nickname);
   for (const player of players.values()) {
@@ -516,12 +524,7 @@ async function joinTrail(req, res) {
   if (returning && forgetIfExpired(returning, now)) returning = undefined;
   if (returning) {
     const code = typeof body.code === 'string' ? body.code.trim() : '';
-    if (now - returning.boundAt <= REBIND_MS) {
-      returning.boundAt = now;
-      returning.expiresAt = now + SESSION_MS;
-      returning.recoveryCode = '';
-      return sendJson(res, 200, { playerToken: returning.token, returning: true, nickname: returning.nickname });
-    }
+    if (now - returning.boundAt <= REBIND_MS) return sendReturning(res, returning, now);
     if (!trail.keeperEmail) {
       return sendJson(res, 422, { error: 'Ask the host to add a parent email before a return code can be read.' });
     }
@@ -534,10 +537,7 @@ async function joinTrail(req, res) {
     if (code !== returning.recoveryCode) {
       return sendJson(res, 422, { error: 'That return code does not match.' });
     }
-    returning.boundAt = now;
-    returning.expiresAt = now + SESSION_MS;
-    returning.recoveryCode = '';
-    return sendJson(res, 200, { playerToken: returning.token, returning: true, nickname: returning.nickname });
+    return sendReturning(res, returning, now);
   }
   const playerToken = mintId();
   players.set(playerToken, {
