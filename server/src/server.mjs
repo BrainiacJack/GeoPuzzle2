@@ -205,6 +205,11 @@ function normalizeLetter(value) {
   return /^[A-Z]$/.test(text) ? text : '';
 }
 
+// Planting, moving, and resizing share this bound. A numeric string is refused.
+function outsideRange(value, min, max) {
+  return typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max;
+}
+
 // Planting and adding a pin later share one check. The letter stays off the response.
 function parsePinFields(pin) {
   if (!pin || typeof pin !== 'object' || Array.isArray(pin)) {
@@ -212,21 +217,12 @@ function parsePinFields(pin) {
   }
   const letter = normalizeLetter(pin.letter);
   if (!letter) return { error: 'Each pin needs one letter.' };
-  const lat = pin.lat;
-  const lng = pin.lng;
-  const radiusM = pin.radiusM;
-  if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
-    return { error: 'Latitude must be between -90 and 90.' };
-  }
-  if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
-    return { error: 'Longitude must be between -180 and 180.' };
-  }
-  if (typeof radiusM !== 'number' || !Number.isFinite(radiusM) || radiusM < 0 || radiusM > 100000) {
-    return { error: 'Radius must be a distance in meters.' };
-  }
+  if (outsideRange(pin.lat, -90, 90)) return { error: 'Latitude must be between -90 and 90.' };
+  if (outsideRange(pin.lng, -180, 180)) return { error: 'Longitude must be between -180 and 180.' };
+  if (outsideRange(pin.radiusM, 0, 100000)) return { error: 'Radius must be a distance in meters.' };
   const place = parsePlace(pin.place);
   if (typeof place !== 'string') return place;
-  return { letter, lat, lng, radiusM, place };
+  return { letter, lat: pin.lat, lng: pin.lng, radiusM: pin.radiusM, place };
 }
 
 function phraseLetters(phrase) {
@@ -511,10 +507,10 @@ async function setPinRadius(req, res) {
   if (!pinId) return sendJson(res, 400, { error: 'Name the circle.' });
   const session = requireHost(req, res, trailId);
   if (!session) return;
-  const radiusM = body.radiusM;
-  if (typeof radiusM !== 'number' || !Number.isFinite(radiusM) || radiusM < 0 || radiusM > 100000) {
+  if (outsideRange(body.radiusM, 0, 100000)) {
     return sendJson(res, 400, { error: 'Radius must be a distance in meters.' });
   }
+  const radiusM = body.radiusM;
   const pin = session.trail.pins.find((item) => item.id === pinId);
   if (!pin) return sendJson(res, 404, { error: 'That circle is not on this trail.' });
   pin.radiusM = radiusM;
@@ -529,14 +525,14 @@ async function movePin(req, res) {
   if (!pinId) return sendJson(res, 400, { error: 'Name the circle.' });
   const session = requireHost(req, res, trailId);
   if (!session) return;
-  const lat = body.lat;
-  const lng = body.lng;
-  if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
+  if (outsideRange(body.lat, -90, 90)) {
     return sendJson(res, 400, { error: 'Latitude must be between -90 and 90.' });
   }
-  if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+  if (outsideRange(body.lng, -180, 180)) {
     return sendJson(res, 400, { error: 'Longitude must be between -180 and 180.' });
   }
+  const lat = body.lat;
+  const lng = body.lng;
   const pin = session.trail.pins.find((item) => item.id === pinId);
   if (!pin) return sendJson(res, 404, { error: 'That circle is not on this trail.' });
   pin.lat = lat;
