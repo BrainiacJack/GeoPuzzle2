@@ -33,15 +33,19 @@ function httpError(status, message) {
   return err;
 }
 
-function sendJson(res, status, body) {
-  const payload = JSON.stringify(body);
+function sendBody(res, status, body, contentType) {
+  const payload = Buffer.isBuffer(body) ? body : Buffer.from(body);
   res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(payload),
+    'content-type': contentType,
+    'content-length': payload.length,
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
   });
   res.end(payload);
+}
+
+function sendJson(res, status, body) {
+  sendBody(res, status, JSON.stringify(body), 'application/json; charset=utf-8');
 }
 
 function readJson(req) {
@@ -671,25 +675,11 @@ function serveHome(res) {
   const name = productName();
   let html = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8');
   if (!html.includes(name)) html = html.replaceAll('GeoPuzzle2', name);
-  const body = Buffer.from(html);
-  res.writeHead(200, {
-    'content-type': 'text/html; charset=utf-8',
-    'content-length': body.length,
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  });
-  res.end(body);
+  sendBody(res, 200, html, 'text/html; charset=utf-8');
 }
 
 function serveFile(res, fileName, type, base = webRoot) {
-  const body = fs.readFileSync(path.join(base, fileName));
-  res.writeHead(200, {
-    'content-type': type,
-    'content-length': body.length,
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  });
-  res.end(body);
+  sendBody(res, 200, fs.readFileSync(path.join(base, fileName)), type);
 }
 
 const methods = {
