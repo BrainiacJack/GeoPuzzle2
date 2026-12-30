@@ -14,12 +14,14 @@ Four maps hold the game. Ids are 20-digit strings from `crypto.randomBytes`, che
 
 | Map | Key | Holds |
 | --- | --- | --- |
-| `trails` | trail id | Phrase, prize, quota, miss limit, pins, weekdays, daily queue, co-parents |
+| `trails` | trail id | Phrase, prize, parent email, quota, miss limit, pins, weekdays, daily queue, co-parents |
 | `invites` | invite token | Trail id. The same invite joins many players. |
-| `players` | player token | Nickname, claimed pin ids, collected letters, guesses, misses, pickup count, daily queue cursor |
+| `players` | player token | Nickname, claimed pin ids, collected letters, guesses, misses, pickup count, daily queue cursor, last bind, expiry, return code |
 | `hosts` | host token | Trail id, role `owner` or `co-admin`, email |
 
 Pins are created with the trail. Each pin has its own id, one letter, a latitude, a longitude, and a radius in meters. The phrase and the prize are stored only on the trail object. Create, session, progress, and co-parent responses are built without either field. The prize is a trimmed string of at most 120 characters. Whitespace alone is stored as `''`. A non-string prize is `400` and does not create a trail. The spoken "cashed prizes" in the brief is this note. The process does not move money.
+
+The parent email is optional. It is stored lowercased on the trail and is not copied onto the create response. It exists so a return code has an address. The process does not send mail. The host reads the code.
 
 ## Who calls what
 Adults use `x-host-token`. Players use `x-player-token`. The headers are not interchangeable. A missing or mismatched host code is `401` and does not reveal whether some other trail exists.
@@ -30,7 +32,8 @@ Adults use `x-host-token`. Players use `x-player-token`. The headers are not int
 | `GET /api/admin/session` | Host code | `200 { trailId, role, email }` or `401`. |
 | `GET /api/admin/progress?trailId=` | Host code for that trail | `200` players, co-parents, and counts. `401` without the code. |
 | `POST /api/admin/co-admins` | Host code | `201 { coAdminId, coAdminToken }` for a new email. `400` for a bad email, `409` if that email is already on the trail, `422` after 20 co-parents. |
-| `POST /api/play/join` | Invite | `201 { playerToken }` for a new nickname. `200 { playerToken, returning: true, nickname }` when that invite already has the same nickname, compared without case or extra spaces. `nickname` is the spelling from the first join. The response is the original token. Pickups, guesses, and misses stay. A different nickname is still a new player. The phrase is not in either body. |
+| `POST /api/admin/recovery` | Host code for that trail | `200 { code }` when that nickname has asked for a return code. `404` when nobody is waiting. `401` for a host code from another trail. The code is six digits. The phrase, the prize, and the player token are not in the body. Progress never includes the code. |
+| `POST /api/play/join` | Invite | `201 { playerToken }` for a new nickname. Within 48 hours of the last bind, the same nickname, compared without case or extra spaces, returns `200 { playerToken, returning: true, nickname }` and the original token. That bind refreshes the 30-day session. After 48 hours, join with no code returns `409 { recovery: true, hint }` and mints a new six-digit code. `hint` masks the parent email. The code is not in that body. The right code returns the same `200`. A wrong code is `422`. A trail with no parent email is `422` after 48 hours and does not mint a code. A bind older than 30 days forgets that player, so the same nickname is `201` again and the old token is `401`. The phrase is not in any of these bodies. |
 | `GET /api/play/board` | Player | Locked until pickups reach `letterQuota`. Slots and the phrase text stay off the JSON until then. `prize` is added only when `solved` is true and the host planted a non-empty prize. An open board that is not solved, and a board that is out of misses, omit it. |
 | `POST /api/play/claim` | Player | `200 { claimed: true, letter }` when `nearestPinWithinRadius` finds an unclaimed pin at `<= radiusM`. Otherwise `422 { claimed: false }`. The nearest open pin wins. |
 | `POST /api/play/daily` | Player | `200 { letter }` for the next queued letter when `weekday` is allowed and this player has not taken that weekday. Otherwise `422`. This is the catch-up route. |
@@ -44,11 +47,13 @@ Progress rows reuse that same status function: Locked, Open, Solved, Out of miss
 ## Web
 `web/app.js` is a module with no build step. It posts JSON to the routes above and renders with `textContent`. The host code and the player token live in `sessionStorage`. The theme choice lives in `localStorage`. Signing out drops the host keys in the browser and leaves the server session in place, so the same code signs in again. The field kit links a pin to OpenStreetMap. It does not embed a tile client.
 
-The player section is `#player`. The host section is `#host`. The plant form sends `prize` with the trail and then clears that input. The field kit writes a solved prize into `#celebration-copy` from the board snapshot. It does not keep the prize in `sessionStorage`. Invite links use the `#player` fragment. Joining a nickname that is already on the invite stores that same player token and the field kit says the letters are still in the pocket. The nickname match is the account. There is no password and no email for a player. The process keeps that player until it exits.
+The player section is `#player`. The host section is `#host`. The plant form sends `prize` and an optional `keeperEmail`, then clears both inputs. The field kit writes a solved prize into `#celebration-copy` from the board snapshot. It does not keep the prize in `sessionStorage`. Invite links use the `#player` fragment. Joining a nickname that is already on the invite, within 48 hours of the last bind, stores that same player token and the field kit says the letters are still in the pocket. After 48 hours the join form shows `#return-code` and does not store a token until the code matches. The host reads that code from `#recovery-form`. It is not written into `sessionStorage`. The nickname match is the account. There is no password and no email for a player. The process keeps that player until it exits or the 30-day bind ends.
+
+The bind clock is `Date.now()`. `scripts/smoke.mjs` starts the process with `GEOPUZZLE_CLOCK=smoke` and sends `x-play-now` as milliseconds. Any other launch ignores that header, so a player cannot move their own window.
 
 After a join, and again when the page becomes visible, the field kit calls `POST /api/play/open` with `new Date().getDay()`. A granted letter is written into `#letter-found` and left on the page. A refusal is quiet, because a closed day is a normal open. The catch-up form still calls `POST /api/play/daily` for a weekday the player picks.
 
 `Watch this walk` starts `navigator.geolocation.watchPosition`. Each fix is measured with `nearestPinWithinRadius` against the last board. Only an unclaimed pin whose distance is `<= radiusM` is posted to `POST /api/play/claim`. The server still decides. A fix outside every pin does not call the claim route. The nearest pin wins, and a second pin that also contains the same fix is claimed on the following pass. Stopping the watch, or losing the player token, calls `clearWatch`. There is no background registration. Closing the page stops the watch.
 
 ## What this process does not do
-It does not send email, charge a card, register a geofence with a phone operating system, or open a Google account. A letter is pocketed from a pin only while this page is open and watching, or when the player types a coordinate. Android and iOS clients are out of scope. A restart forgets every trail. The bind address is loopback, so a laptop demo is not a public host.
+It does not send email, charge a card, register a geofence with a phone operating system, or open a Google account. The return code is read by the host on this page. The parent email is only a label for that code. A letter is pocketed from a pin only while this page is open and watching, or when the player types a coordinate. Android and iOS clients are out of scope. A restart forgets every trail. The bind address is loopback, so a laptop demo is not a public host.

@@ -27,7 +27,7 @@
     <div class="spread">
       <section class="sheet" id="host" aria-labelledby="host-title">
         <h2 id="host-title">Plant a trail</h2>
-        <p>Write the word, then hide the letters. A prize stays folded until they solve the word. Kids join with an invite and a nickname. They never need a password.</p>
+        <p>Write the word, then hide the letters. A prize stays folded until they solve the word. Kids join with an invite and a nickname. They never need a password. For 48 hours the same nickname comes back on its own. After that, you read a return code for the parent email. This page does not send mail.</p>
         <form id="host-signin" method="post" action="/api/admin/session" novalidate>
           <h3>Sign in</h3>
           <p>Use the host code from when you planted the trail. A co-parent uses the code you handed them.</p>
@@ -37,12 +37,15 @@
           <p id="signin-error" class="alert" role="alert"></p>
           <button type="submit" class="primary" id="signin">Sign in</button>
         </form>
-        <form id="host-form" method="post" action="/api/admin/trails">
+        <form id="host-form" method="post" action="/api/admin/trails" novalidate>
           <label for="phrase">Secret word or phrase
             <input id="phrase" name="phrase" maxlength="80" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
           </label>
           <label for="prize-note">Prize they earn by solving
             <input id="prize-note" name="prize" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Ice cream after dinner" />
+          </label>
+          <label for="keeper-email">Parent email for a return code
+            <input id="keeper-email" name="keeperEmail" type="email" autocomplete="email" maxlength="120" spellcheck="false" placeholder="parent@example.com" />
           </label>
           <div class="pair">
             <label for="quota">Letters to pocket before the word opens
@@ -125,19 +128,33 @@
             <p class="token" id="coadmin-code" hidden></p>
             <button type="button" class="secondary" id="copy-coadmin" hidden>Copy co-parent code</button>
           </form>
+          <form id="recovery-form" method="post" action="/api/admin/recovery" novalidate>
+            <h3>Return code</h3>
+            <p>After 48 hours a nickname needs a code. Read it here and say it to them. It is not mailed.</p>
+            <label for="recovery-nickname">Nickname
+              <input id="recovery-nickname" name="nickname" maxlength="40" autocomplete="off" required />
+            </label>
+            <p id="recovery-error" class="alert" role="alert"></p>
+            <button type="submit" class="secondary" id="read-recovery">Read the return code</button>
+            <p id="recovery-note" role="status"></p>
+            <p class="token" id="recovery-code" hidden></p>
+          </form>
           <button type="button" class="secondary" id="signout">Sign out</button>
         </div>
       </section>
 
       <section class="sheet" id="player" aria-labelledby="field-title">
         <h2 id="field-title">Field kit</h2>
-        <p>Open this page on an allowed day and the next daily letter pockets itself. Walk into a pin, or type the spot, and that letter pockets too. When the notebook opens, guess the word. Come back with the same invite and the same nickname. There is no password.</p>
+        <p>Open this page on an allowed day and the next daily letter pockets itself. Walk into a pin, or type the spot, and that letter pockets too. When the notebook opens, guess the word. Come back with the same invite and the same nickname. Within 48 hours that is enough. After that, ask the parent for a return code. There is no password.</p>
         <form id="join-form" method="post" action="/api/play/join">
           <label for="invite">Invite
             <input id="invite" name="inviteToken" autocomplete="off" required />
           </label>
           <label for="nickname">Nickname
             <input id="nickname" name="nickname" maxlength="40" autocomplete="nickname" required />
+          </label>
+          <label for="return-code" id="return-code-label" hidden>Return code
+            <input id="return-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" spellcheck="false" />
           </label>
           <p id="join-error" class="alert" role="alert"></p>
           <button type="submit" class="primary" id="join">Join the trail</button>

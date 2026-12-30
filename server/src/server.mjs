@@ -117,6 +117,45 @@ function headerToken(req, name) {
   return typeof header === 'string' ? header.trim() : '';
 }
 
+const REBIND_MS = 48 * 60 * 60 * 1000;
+const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+
+// Smoke sets GEOPUZZLE_CLOCK so it can move the bind clock. A normal launch ignores the header.
+function nowMs(req) {
+  if (process.env.GEOPUZZLE_CLOCK === 'smoke') {
+    const header = headerToken(req, 'x-play-now');
+    if (/^\d{1,16}$/.test(header)) {
+      const value = Number(header);
+      if (Number.isSafeInteger(value)) return value;
+    }
+  }
+  return Date.now();
+}
+
+function maskEmail(email) {
+  const at = email.indexOf('@');
+  if (at <= 0) return '***';
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
+}
+
+function parseKeeperEmail(value) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') return { error: 'The parent email must be an email address.' };
+  const email = value.trim().toLowerCase();
+  if (!email) return '';
+  if (email.length > 120 || !EMAIL_RE.test(email)) {
+    return { error: 'Enter an email address for the return code.' };
+  }
+  return email;
+}
+
+function forgetIfExpired(player, now) {
+  if (!player || typeof player.expiresAt !== 'number' || now < player.expiresAt) return false;
+  players.delete(player.token);
+  return true;
+}
+
 function normalizePhrase(phrase) {
   if (typeof phrase !== 'string') return '';
   return phrase.trim().replace(/\s+/g, ' ').toUpperCase();
@@ -173,6 +212,8 @@ function parseTrail(body) {
   if (phrase.length > 80) return { error: 'Keep the secret to 80 characters.' };
   const prize = parsePrize(body.prize);
   if (typeof prize !== 'string') return prize;
+  const keeperEmail = parseKeeperEmail(body.keeperEmail);
+  if (typeof keeperEmail !== 'string') return keeperEmail;
 
   const { letterQuota, missLimit } = body;
   if (typeof letterQuota !== 'number' || !Number.isInteger(letterQuota) || letterQuota < 1 || letterQuota > 100) {
@@ -229,7 +270,7 @@ function parseTrail(body) {
     dailyQueue.push(letter);
   }
 
-  return { phrase, prize, letterQuota, missLimit, pins, weekdays, dailyQueue };
+  return { phrase, prize, keeperEmail, letterQuota, missLimit, pins, weekdays, dailyQueue };
 }
 
 function trailStatus(trail, player) {
@@ -287,7 +328,7 @@ function requirePlayer(req, res) {
   const token = headerToken(req, 'x-player-token');
   const player = token ? players.get(token) : undefined;
   const trail = player ? trails.get(player.trailId) : undefined;
-  if (!player || !trail) {
+  if (!player || !trail || forgetIfExpired(player, nowMs(req))) {
     sendJson(res, 401, { error: 'Join with an invite first.' });
     return null;
   }
@@ -361,8 +402,6 @@ function getProgress(req, res, url) {
   sendJson(res, 200, progressBody(session.trail));
 }
 
-const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
-
 async function createCoAdmin(req, res) {
   const body = await readJson(req);
   const trailId = typeof body.trailId === 'string' ? body.trailId.trim() : '';
@@ -402,6 +441,7 @@ async function createTrail(req, res) {
     id: trailId,
     phrase: parsed.phrase,
     prize: parsed.prize,
+    keeperEmail: parsed.keeperEmail,
     letterQuota: parsed.letterQuota,
     missLimit: parsed.missLimit,
     pins: parsed.pins,
@@ -435,15 +475,41 @@ async function joinTrail(req, res) {
   const inviteToken = typeof body.inviteToken === 'string' ? body.inviteToken.trim() : '';
   const nickname = typeof body.nickname === 'string' ? body.nickname.trim().replace(/\s+/g, ' ') : '';
   const trailId = invites.get(inviteToken);
-  if (!trailId || !trails.has(trailId)) {
+  const trail = trailId ? trails.get(trailId) : undefined;
+  if (!trail) {
     return sendJson(res, 404, { error: 'That invite does not match a trail.' });
   }
   if (!nickname || nickname.length > 40) {
     return sendJson(res, 400, { error: 'Use a nickname of 40 characters or fewer.' });
   }
-  // The invite is the account. The same nickname on that invite is the same player.
-  const returning = findPlayerByNickname(trailId, nickname);
+  const now = nowMs(req);
+  // The invite is the account. Within 48 hours the same nickname is the same player.
+  // After that, only the return code for the parent email binds them again.
+  let returning = findPlayerByNickname(trailId, nickname);
+  if (returning && forgetIfExpired(returning, now)) returning = undefined;
   if (returning) {
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    if (now - returning.boundAt <= REBIND_MS) {
+      returning.boundAt = now;
+      returning.expiresAt = now + SESSION_MS;
+      returning.recoveryCode = '';
+      return sendJson(res, 200, { playerToken: returning.token, returning: true, nickname: returning.nickname });
+    }
+    if (!trail.keeperEmail) {
+      return sendJson(res, 422, { error: 'Ask the host to add a parent email before a return code can be read.' });
+    }
+    if (!code) {
+      let next = digitString(6);
+      if (next === returning.recoveryCode) next = digitString(6);
+      returning.recoveryCode = next;
+      return sendJson(res, 409, { recovery: true, hint: maskEmail(trail.keeperEmail) });
+    }
+    if (code !== returning.recoveryCode) {
+      return sendJson(res, 422, { error: 'That return code does not match.' });
+    }
+    returning.boundAt = now;
+    returning.expiresAt = now + SESSION_MS;
+    returning.recoveryCode = '';
     return sendJson(res, 200, { playerToken: returning.token, returning: true, nickname: returning.nickname });
   }
   const playerToken = mintId();
@@ -459,8 +525,28 @@ async function joinTrail(req, res) {
     pickups: 0,
     dailyDays: [],
     dailyIndex: 0,
+    boundAt: now,
+    expiresAt: now + SESSION_MS,
+    recoveryCode: '',
   });
   sendJson(res, 201, { playerToken });
+}
+
+async function readRecovery(req, res) {
+  const body = await readJson(req);
+  const trailId = typeof body.trailId === 'string' ? body.trailId.trim() : '';
+  const nickname = typeof body.nickname === 'string' ? body.nickname.trim().replace(/\s+/g, ' ') : '';
+  if (!trailId) return sendJson(res, 400, { error: 'Name the trail.' });
+  const session = requireHost(req, res, trailId);
+  if (!session) return;
+  if (!nickname) return sendJson(res, 400, { error: 'Name the player.' });
+  const now = nowMs(req);
+  let player = findPlayerByNickname(trailId, nickname);
+  if (player && forgetIfExpired(player, now)) player = undefined;
+  if (!player) return sendJson(res, 404, { error: 'That nickname is not on this trail.' });
+  if (!player.recoveryCode) return sendJson(res, 404, { error: 'No return code is waiting.' });
+  // The code is for the host to read aloud. It is not mailed, and it is not on the roster.
+  sendJson(res, 200, { code: player.recoveryCode });
 }
 
 function getBoard(req, res) {
@@ -612,6 +698,7 @@ const methods = {
   '/api/admin/session': 'GET',
   '/api/admin/progress': 'GET',
   '/api/admin/co-admins': 'POST',
+  '/api/admin/recovery': 'POST',
   '/api/play/join': 'POST',
   '/api/play/board': 'GET',
   '/api/play/claim': 'POST',
@@ -646,6 +733,7 @@ async function handle(req, res) {
   if (pathname === '/api/admin/session' && req.method === 'GET') return getSession(req, res);
   if (pathname === '/api/admin/progress' && req.method === 'GET') return getProgress(req, res, url);
   if (pathname === '/api/admin/co-admins' && req.method === 'POST') return createCoAdmin(req, res);
+  if (pathname === '/api/admin/recovery' && req.method === 'POST') return readRecovery(req, res);
   if (pathname === '/api/play/join' && req.method === 'POST') return joinTrail(req, res);
   if (pathname === '/api/play/board' && req.method === 'GET') return getBoard(req, res);
   if (pathname === '/api/play/claim' && req.method === 'POST') return claimPin(req, res);

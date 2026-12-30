@@ -28,6 +28,14 @@ const coadminButton = document.querySelector('#invite-coadmin');
 const coadminNote = document.querySelector('#coadmin-note');
 const coadminCode = document.querySelector('#coadmin-code');
 const copyCoadmin = document.querySelector('#copy-coadmin');
+const recoveryForm = document.querySelector('#recovery-form');
+const recoveryNickname = document.querySelector('#recovery-nickname');
+const recoveryError = document.querySelector('#recovery-error');
+const recoveryButton = document.querySelector('#read-recovery');
+const recoveryNote = document.querySelector('#recovery-note');
+const recoveryCode = document.querySelector('#recovery-code');
+const returnCodeLabel = document.querySelector('#return-code-label');
+const returnCodeInput = document.querySelector('#return-code');
 
 const joinForm = document.querySelector('#join-form');
 const inviteInput = document.querySelector('#invite');
@@ -185,6 +193,7 @@ hostForm.addEventListener('submit', async (event) => {
   hostError.textContent = '';
   const phrase = document.querySelector('#phrase').value.trim();
   const prize = document.querySelector('#prize-note').value.trim().replace(/\s+/g, ' ');
+  const keeperEmail = document.querySelector('#keeper-email').value.trim().toLowerCase();
   const letterQuota = Number(document.querySelector('#quota').value);
   const missLimit = Number(document.querySelector('#miss-limit').value);
   const weekdays = [...hostForm.querySelectorAll('input[name="weekday"]:checked')].map((box) => Number(box.value));
@@ -203,6 +212,7 @@ hostForm.addEventListener('submit', async (event) => {
   const { status, data } = await api('POST', '/api/admin/trails', {
     phrase,
     prize,
+    keeperEmail,
     letterQuota,
     missLimit,
     pins,
@@ -216,6 +226,7 @@ hostForm.addEventListener('submit', async (event) => {
   }
   document.querySelector('#phrase').value = '';
   document.querySelector('#prize-note').value = '';
+  document.querySelector('#keeper-email').value = '';
   sessionStorage.setItem('gp2-host-invite', data.inviteToken);
   sessionStorage.setItem('gp2-host-trail', data.trailId);
   showInvite(data.inviteToken, data.trailId);
@@ -241,6 +252,13 @@ function clearCoadminReveal() {
   coadminCode.textContent = '';
   coadminCode.hidden = true;
   copyCoadmin.hidden = true;
+}
+
+function clearRecoveryReveal() {
+  recoveryError.textContent = '';
+  recoveryNote.textContent = '';
+  recoveryCode.textContent = '';
+  recoveryCode.hidden = true;
 }
 
 function renderProgress(data) {
@@ -304,6 +322,7 @@ async function adoptHost(token) {
   sessionStorage.setItem('gp2-host-trail', data.trailId);
   showRosterShell(hostRole, data.email);
   clearCoadminReveal();
+  clearRecoveryReveal();
   await loadProgress();
   return true;
 }
@@ -311,6 +330,7 @@ async function adoptHost(token) {
 function dropHost(message) {
   hostToken = '';
   sessionStorage.removeItem('gp2-host-token');
+  clearRecoveryReveal();
   roster.hidden = true;
   hostSignin.hidden = false;
   if (message) signinError.textContent = message;
@@ -375,6 +395,33 @@ coadminForm.addEventListener('submit', async (event) => {
   await loadProgress();
 });
 
+recoveryForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  recoveryError.textContent = '';
+  recoveryNote.textContent = '';
+  const nickname = recoveryNickname.value.trim().replace(/\s+/g, ' ');
+  if (!nickname) {
+    recoveryError.textContent = 'Name the player.';
+    return;
+  }
+  const trailId = sessionStorage.getItem('gp2-host-trail') || '';
+  setBusy(recoveryButton, true, 'Reading');
+  const { status, data } = await api('POST', '/api/admin/recovery', { trailId, nickname }, undefined, hostToken);
+  setBusy(recoveryButton, false, 'Read the return code');
+  if (status === 401) return dropHost('That host code is no longer signed in.');
+  if (status !== 200 || !data?.code) {
+    recoveryCode.hidden = true;
+    recoveryCode.textContent = '';
+    recoveryError.textContent = data?.error || 'No return code is waiting.';
+    return;
+  }
+  recoveryNickname.value = '';
+  recoveryNote.textContent = `Return code for ${nickname}. Say it to them. It is not mailed.`;
+  recoveryCode.textContent = data.code;
+  recoveryCode.hidden = false;
+  flash(recoveryNote);
+});
+
 document.querySelector('#copy-host').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(hostCodeOut.textContent || '');
@@ -419,15 +466,32 @@ joinForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   joinError.textContent = '';
   setBusy(joinButton, true, 'Joining');
-  const { status, data } = await api('POST', '/api/play/join', {
+  const joinBody = {
     inviteToken: inviteInput.value.trim(),
     nickname: nicknameInput.value.trim(),
-  });
+  };
+  const typedCode = returnCodeInput.value.trim();
+  if (!returnCodeLabel.hidden && typedCode) joinBody.code = typedCode;
+  const { status, data } = await api('POST', '/api/play/join', joinBody);
   setBusy(joinButton, false, 'Join the trail');
+  if (status === 409 && data?.recovery) {
+    stopWatch();
+    kit.hidden = true;
+    returnCodeLabel.hidden = false;
+    joinError.textContent = data.hint
+      ? `It has been more than 48 hours. Ask the parent for a return code for ${data.hint}.`
+      : 'It has been more than 48 hours. Ask the parent for a return code.';
+    returnCodeInput.focus();
+    return;
+  }
   if ((status !== 201 && status !== 200) || !data?.playerToken) {
+    stopWatch();
+    kit.hidden = true;
     joinError.textContent = data?.error || 'The invite did not work.';
     return;
   }
+  returnCodeLabel.hidden = true;
+  returnCodeInput.value = '';
   playerToken = data.playerToken;
   cameBack = data.returning === true;
   nickname = typeof data.nickname === 'string' && data.nickname.trim()
